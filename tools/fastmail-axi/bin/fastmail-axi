@@ -279,6 +279,29 @@ function consumeFlag(args, flag) {
   return 'true';
 }
 
+/**
+ * Parse a flag value as JSON if it looks like JSON (starts with [ or {),
+ * otherwise return the raw string. Used for --alarms, --recurrence, --categories
+ * where the MCP tool expects actual arrays/objects, not stringified JSON.
+ */
+function flagJson(args, flag) {
+  var raw = flagVal(args, flag);
+  if (raw === null) return undefined;
+  var trimmed = raw.trim();
+  if (trimmed.charAt(0) === '[' || trimmed.charAt(0) === '{') {
+    try {
+      return JSON.parse(trimmed);
+    } catch (e) {
+      die('Invalid JSON for ' + flag + ': ' + e.message);
+    }
+  }
+  // Comma-separated list → array (for --categories Work,Important)
+  if (trimmed.indexOf(',') !== -1) {
+    return trimmed.split(',').map(function(s) { return s.trim(); });
+  }
+  return raw;
+}
+
 function requireArg(args, idx, name) {
   if (idx >= args.length || args[idx].startsWith('-')) {
     die('missing ' + name);
@@ -500,14 +523,69 @@ async function cmdCreateEvent(args) {
   if (!start) die('missing event start time');
 
   var params = { title: title, start: start };
+  // Core fields
   var end = flagVal(args, '--end');
+  var calendarId = flagVal(args, '--calendar-id');
   var location = flagVal(args, '--location');
   var description = flagVal(args, '--description');
   if (end) params.end = end;
+  if (calendarId) params.calendarId = calendarId;
   if (location) params.location = location;
   if (description) params.description = description;
+  // New RFC 5545 fields
+  if (hasFlag(args, '--all-day')) params.allDay = true;
+  var alarms = flagJson(args, '--alarms');
+  if (alarms) params.alarms = alarms;
+  var recurrence = flagJson(args, '--recurrence');
+  if (recurrence) params.recurrence = recurrence;
+  var status = flagVal(args, '--status');
+  if (status) params.status = status;
+  var transparency = flagVal(args, '--transparency');
+  if (transparency) params.transparency = transparency;
+  var priority = flagVal(args, '--priority');
+  if (priority) params.priority = parseInt(priority, 10);
+  var classification = flagVal(args, '--classification');
+  if (classification) params.classification = classification;
+  var categories = flagJson(args, '--categories');
+  if (categories) params.categories = categories;
+  var url = flagVal(args, '--url');
+  if (url) params.url = url;
 
   var result = await mcpCallTool('create_calendar_event', params);
+  ok(result);
+}
+
+async function cmdUpdateEvent(args) {
+  var eventId = args[1];
+  if (!eventId) die('missing event ID');
+
+  var params = { eventId: eventId };
+  // All fields are optional on update — only set what's provided
+  var title = flagVal(args, '--title');
+  var start = flagVal(args, '--start');
+  var end = flagVal(args, '--end');
+  var location = flagVal(args, '--location');
+  var description = flagVal(args, '--description');
+  if (title) params.title = title;
+  if (start) params.start = start;
+  if (end) params.end = end;
+  if (location) params.location = location;
+  if (description) params.description = description;
+  // New RFC 5545 fields
+  var alarms = flagJson(args, '--alarms');
+  if (alarms) params.alarms = alarms;
+  var status = flagVal(args, '--status');
+  if (status) params.status = status;
+  var transparency = flagVal(args, '--transparency');
+  if (transparency) params.transparency = transparency;
+  var priority = flagVal(args, '--priority');
+  if (priority) params.priority = parseInt(priority, 10);
+  var classification = flagVal(args, '--classification');
+  if (classification) params.classification = classification;
+  var categories = flagJson(args, '--categories');
+  if (categories) params.categories = categories;
+
+  var result = await mcpCallTool('update_calendar_event', params);
   ok(result);
 }
 
@@ -767,7 +845,17 @@ async function cmdCall(args) {
       if (args[i].startsWith('--')) {
         var key = args[i].slice(2);
         if (i + 1 < args.length && !args[i + 1].startsWith('--')) {
-          params[key] = args[i + 1];
+          var rawVal = args[i + 1];
+          // Try JSON parse for arrays/objects, otherwise keep as string
+          if (rawVal.charAt(0) === '[' || rawVal.charAt(0) === '{') {
+            try {
+              params[key] = JSON.parse(rawVal);
+            } catch (_) {
+              params[key] = rawVal;
+            }
+          } else {
+            params[key] = rawVal;
+          }
           i++;
         } else {
           params[key] = true;
@@ -818,7 +906,14 @@ function cmdHelp() {
   console.log('Calendar commands:');
   console.log('  calendar [--from date] [--to date]        List calendar events');
   console.log('  event <event-id>                          Get event details');
-  console.log('  create-event <title> <start> [--end date] [--location loc]  Create event');
+  console.log('  create-event <title> <start> [--calendar-id <id>] [--end <date>]');
+  console.log('    [--location loc] [--description text] [--all-day]');
+  console.log('    [--alarms <json>] [--recurrence <json>] [--status <s>]');
+  console.log('    [--transparency <s>] [--priority <n>] [--classification <s>]');
+  console.log('    [--categories <json|csv>] [--url <url>]  Create event');
+  console.log('  update-event <event-id> [--title <s>] [--start <d>] [--end <d>]');
+  console.log('    [--alarms <json>] [--status <s>] [--categories <json|csv>]');
+  console.log('    [--transparency <s>] [--priority <n>] [--classification <s>]  Update event');
   console.log('  delete-event <event-id> [--yes]           Delete event');
   console.log('');
   console.log('Mailbox commands:');
@@ -898,6 +993,9 @@ if (cmd === 'help') {
         break;
       case 'create-event':
         await cmdCreateEvent(args);
+        break;
+      case 'update-event':
+        await cmdUpdateEvent(args);
         break;
       case 'delete-event':
         await cmdDeleteEvent(args);
