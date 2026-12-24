@@ -54,7 +54,9 @@ const MAX_TOP_K = 200;
  */
 async function searchThenExclude(params: Record<string, unknown>, excludeTopics: string[]) {
   const wanted = (params.top_k as number | undefined) ?? DEFAULT_TOP_K;
-  const response = await callTool("kb_search", { ...params, top_k: Math.min(MAX_TOP_K, Math.max(wanted * 3, 30)) });
+  // Widening an invalid limit would make it valid, so leave it for the server to reject.
+  const topK = Number.isInteger(wanted) && wanted >= 1 ? Math.min(MAX_TOP_K, Math.max(wanted * 3, 30)) : wanted;
+  const response = await callTool("kb_search", { ...params, top_k: topK });
   if (typeof response === "string") return response;
 
   const data = response.data as { results?: Array<{ topic?: string | null }> } | undefined;
