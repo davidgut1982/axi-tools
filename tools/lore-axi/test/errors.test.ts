@@ -12,6 +12,16 @@ const NOT_FOUND = {
   data: {},
 };
 
+const PRODUCTION_GUARD = {
+  ok: false,
+  error: "production_guard",
+  message:
+    "journal_delete requires confirm_production=true when LORE_ENV=production. " +
+    "This prevents accidental large-scale writes. Pass confirm_production=true to proceed.",
+  env: "production",
+  data: {},
+};
+
 describe("ok:false responses", () => {
   let server: FakeMcpServer;
 
@@ -20,12 +30,51 @@ describe("ok:false responses", () => {
       if (call.name === "kb_get") return NOT_FOUND;
       if (call.name === "journal_get") return { ok: false, error: { code: "boom", message: "nested failure" } };
       if (call.name === "kb_list") return { ok: false };
+      if (call.name === "journal_delete" && call.arguments.confirm_production !== true) return PRODUCTION_GUARD;
+      if (call.name === "journal_delete") return { ok: false, error: "not_found", message: "Journal entry not found", env: "test" };
       return { ok: true, data: { entries: [] } };
     });
     setMcpUrl(server.url);
   });
 
   after(() => server.close());
+
+  it("production_guard adds help that names the CLI flag and the server env", async () => {
+    await assert.rejects(callTool("journal_delete", { entry_id: "jrnl_test", confirm: true }), (err: unknown) => {
+      assert.ok(err instanceof McpError);
+      assert.equal(err.code, "production_guard");
+      assert.equal(err.message, PRODUCTION_GUARD.message);
+      assert.equal(err.env, "production");
+      assert.deepEqual(err.suggestions, [
+        "Re-run with --confirm-production (deletes also need --confirm)",
+        "Server environment: LORE_ENV=production",
+      ]);
+      return true;
+    });
+  });
+
+  it("other ok:false codes get no production_guard help but keep env", async () => {
+    await assert.rejects(callTool("kb_get", { kb_id: "kb_test_missing" }), (err: unknown) => {
+      assert.ok(err instanceof McpError);
+      assert.deepEqual(err.suggestions, []);
+      assert.equal(err.env, "test");
+      return true;
+    });
+  });
+
+  it("CLI prints the production_guard help and exits 1", async () => {
+    const result = await runCli(["journal-delete", "jrnl_test", "--confirm"], server.url);
+    assert.equal(result.code, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /code: production_guard/);
+    assert.match(result.stdout, /help\[2\]:.*Re-run with --confirm-production/);
+    assert.match(result.stdout, /LORE_ENV=production/);
+  });
+
+  it("CLI with --confirm-production=true gets past the guard", async () => {
+    const result = await runCli(["journal-delete", "jrnl_test", "--confirm", "--confirm-production=true"], server.url);
+    assert.equal(result.code, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /code: not_found/);
+  });
 
   it("callTool throws an AxiError carrying the server's code and message", async () => {
     await assert.rejects(callTool("kb_get", { kb_id: "kb_test_missing" }), (err: unknown) => {

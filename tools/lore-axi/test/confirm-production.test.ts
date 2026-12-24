@@ -93,6 +93,20 @@ describe("--confirm-production", () => {
     });
   });
 
+  for (const c of GUARDED) {
+    it(`${c.command}: accepts --confirm-production=true`, async () => {
+      await c.run([...c.args, "--confirm-production=true"]);
+      assert.deepEqual(server.calls[0].arguments, { ...c.expected, confirm_production: true });
+    });
+  }
+
+  for (const value of ["false", "yes", "1", "TRUE", ""]) {
+    it(`--confirm-production=${JSON.stringify(value)} is treated as not given`, async () => {
+      await journalDelete(["jrnl_test", "--confirm", `--confirm-production=${value}`]);
+      assert.deepEqual(server.calls[0].arguments, { entry_id: "jrnl_test", confirm: true });
+    });
+  }
+
   it("does not bypass the --confirm requirement", async () => {
     await assert.rejects(journalDelete(["jrnl_test", "--confirm-production"]), {
       code: "VALIDATION_ERROR",

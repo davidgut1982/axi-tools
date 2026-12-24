@@ -14,6 +14,18 @@ node dist/bin/lore-axi.js --help
 ./bin/lore-axi --help          # launcher that imports dist/
 ```
 
+`npm run build` also marks `dist/bin/lore-axi.js` executable (a `postbuild` step). tsc emits it as mode 644, so without that step running it directly, or through a symlink, fails with `Permission denied` (exit 126).
+
+### Installing on a host
+
+Symlink the committed launcher, not a file under `dist/`:
+
+```shell
+ln -sf "$PWD/tools/lore-axi/bin/lore-axi" /usr/local/bin/lore-axi
+```
+
+`bin/lore-axi` is tracked and executable in git, and it resolves `dist/` relative to its real path, so the symlink keeps working across rebuilds. Run `npm ci && npm run build` in `tools/lore-axi` after each update.
+
 Server URL: `LORE_MCP_URL`, default `http://192.168.1.21:5555/mcp`. `lore-axi setup config` shows the URL in use.
 
 ## Production guard: `--confirm-production`
@@ -25,10 +37,12 @@ On a server running with `LORE_ENV=production`, these operations are refused wit
 | `journal-delete <entry-id>` | `--confirm` |
 | `inv-delete-note <note-id>` | `--confirm` |
 | `inv-delete-exp <experiment-id>` | `--confirm` |
-| `kb-ingest-dir <dir>` | |
+| `kb-ingest-dir <dir>` (only when 100 or more files match) | |
 | `kb-embeddings` (when not `--dry-run`) | |
 
-Pass `--confirm-production` to send `confirm_production: true`. It is never sent by default and does not replace `--confirm`:
+The ingest threshold is the server's `_INGEST_DIR_GUARD_THRESHOLD = 100`, checked as `len(files) >= 100`. Smaller directories ingest without the flag.
+
+Pass `--confirm-production` (or `--confirm-production=true`) to send `confirm_production: true`. It is never sent by default; `--confirm-production=false` or any other value counts as not given. It does not replace `--confirm`. When the guard refuses a request, the error's `help` explains the CLI flag to use and shows the server's `LORE_ENV`:
 
 ```shell
 lore-axi journal-delete jrnl_abc123 --confirm --confirm-production

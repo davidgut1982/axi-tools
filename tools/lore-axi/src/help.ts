@@ -61,8 +61,9 @@ Commands by domain:
     setup config          Show current MCP server URL
 
 Production guard: on a server with LORE_ENV=production, journal-delete,
-inv-delete-note, inv-delete-exp, kb-ingest-dir and non-dry-run kb-embeddings
-also need --confirm-production. It is never sent unless you pass it.
+inv-delete-note, inv-delete-exp, non-dry-run kb-embeddings, and kb-ingest-dir
+matching 100 or more files also need --confirm-production. It is never sent
+unless you pass it.
 
 Run with no arguments to see the dashboard.
 Run \`lore-axi <command> --help\` for per-command details.
@@ -164,7 +165,7 @@ Flags:
   --pattern "*.md"       File pattern (default: *.md)
   --strategy chunked|full Chunking strategy (default: chunked)
   --recursive            Recurse into subdirectories
-  --confirm-production   Required when the server runs with LORE_ENV=production
+  --confirm-production   Required when 100 or more files match and the server runs with LORE_ENV=production
 
 Examples:
   lore-axi kb-ingest-dir ./docs --recursive --strategy full

@@ -43,13 +43,16 @@ export const CONFIRM_PRODUCTION_FLAG = "confirm-production";
 
 /**
  * Add `confirm_production: true` to tool params only when `--confirm-production`
- * was given. Never sent by default, so the server's production guard stays in force.
+ * (or `--confirm-production=true`) was given. Any other value, including
+ * `=false`, is treated as absent. Never sent by default, so the server's
+ * production guard stays in force.
  */
 export function withConfirmProduction(
   params: Record<string, unknown>,
   flags: Record<string, string | true>,
 ): Record<string, unknown> {
-  if (flags[CONFIRM_PRODUCTION_FLAG] === true) params.confirm_production = true;
+  const value = flags[CONFIRM_PRODUCTION_FLAG];
+  if (value === true || value === "true") params.confirm_production = true;
   return params;
 }
 

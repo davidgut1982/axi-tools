@@ -26,8 +26,10 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "postbuild": "node -e \"require('node:fs').chmodSync('dist/bin/lore-axi.js', 0o755)\"",
     "dev": "tsx src/bin/lore-axi.ts",
     "typecheck": "tsc -p tsconfig.test.json",
+    "pretest": "npm run build",
     "test": "node --import tsx --test test/*.test.ts",
     "manifest": "tsx scripts/gen-manifest.ts",
     "manifest:check": "tsx scripts/gen-manifest.ts --check",

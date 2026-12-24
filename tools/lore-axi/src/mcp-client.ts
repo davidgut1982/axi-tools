@@ -124,7 +124,21 @@ function throwIfServerError(parsed: unknown): void {
   const nested = isRecord(error) ? error : undefined;
   const code = firstNonEmpty(error, nested?.code) ?? "SERVER_ERROR";
   const text = firstNonEmpty(message, nested?.message) ?? "lore MCP server returned ok:false";
-  throw new McpError(text, code);
+  const env = firstNonEmpty(parsed.env);
+  throw new McpError(text, code, suggestionsFor(code, env), env);
+}
+
+export const PRODUCTION_GUARD_CODE = "production_guard";
+
+/**
+ * The server's production_guard message says "pass confirm_production=true",
+ * which is a tool argument, not a CLI flag. Translate it into the CLI flag.
+ */
+function suggestionsFor(code: string, env: string | undefined): string[] {
+  if (code !== PRODUCTION_GUARD_CODE) return [];
+  const suggestions = ["Re-run with --confirm-production (deletes also need --confirm)"];
+  if (env) suggestions.push(`Server environment: LORE_ENV=${env}`);
+  return suggestions;
 }
 
 function firstNonEmpty(...values: unknown[]): string | undefined {
@@ -149,10 +163,14 @@ function describeCause(err: unknown): string {
 /**
  * Structured error thrown by the MCP client. Extends AxiError so the AXI runner
  * renders its specific code (instead of UNKNOWN) and exits non-zero.
+ * `env` is the server's reported environment (e.g. "production") for ok:false results.
  */
 export class McpError extends AxiError {
-  constructor(message: string, code: string, suggestions: string[] = []) {
+  readonly env: string | undefined;
+
+  constructor(message: string, code: string, suggestions: string[] = [], env?: string) {
     super(message, code, suggestions);
     this.name = "McpError";
+    this.env = env;
   }
 }
