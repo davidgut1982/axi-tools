@@ -1,17 +1,26 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { AxiError } from "axi-sdk-js";
-import { resolveApiKey } from "../src/api-key.js";
+import { redactSecrets, resolveApiKey } from "../src/api-key.js";
 import { callTool, McpError, setMcpUrl } from "../src/mcp-client.js";
-import { runCli, startFakeMcpServer, unusedLocalUrl, type CliResult, type FakeMcpServer } from "./helpers.js";
+import {
+  runCli,
+  startFakeMcpServer,
+  startStatusServer,
+  unusedLocalUrl,
+  type CliResult,
+  type FakeMcpServer,
+} from "./helpers.js";
 
 const GOOD = "lore_test_good_key_4f9a";
 const OTHER = "lore_test_other_key_77c1";
 const WRONG = "lore_test_wrong_key_d3e8";
 const OVERRIDE = "lore_test_axi_override_b210";
+/** Contains characters that encodeURIComponent changes, to exercise the encoded form. */
+const SPECIAL = "lore/test+key=9&x";
 
-/** Every key value used in this file; none may ever show up in CLI output. */
-const ALL_KEYS = [GOOD, OTHER, WRONG, OVERRIDE];
+/** Every key value used in this file; none may ever show up in CLI output, raw or URL-encoded. */
+const ALL_KEYS = [GOOD, OTHER, WRONG, OVERRIDE, SPECIAL, encodeURIComponent(SPECIAL)];
 
 function assertNoKeyIn(result: CliResult): void {
   for (const key of ALL_KEYS) {
@@ -60,6 +69,10 @@ describe("resolveApiKey", () => {
     assert.equal(resolveApiKey({ LORE_API_KEY: "   " }), undefined);
     assert.equal(resolveApiKey({ LORE_API_KEY: ` ,${GOOD}` }), undefined);
     assert.equal(resolveApiKey({ LORE_AXI_API_KEY: "", LORE_API_KEY: GOOD })?.source, "LORE_API_KEY");
+    assert.deepEqual(resolveApiKey({ LORE_AXI_API_KEY: ` ,${OVERRIDE}`, LORE_API_KEY: GOOD }), {
+      value: GOOD,
+      source: "LORE_API_KEY",
+    });
   });
 
   it("rejects header-unsafe characters without echoing the value", () => {
@@ -201,21 +214,28 @@ describe("HTTP 401 from an enforcing server", () => {
     });
   });
 
-  it("other HTTP errors keep HTTP_ERROR", async () => {
-    const { createServer } = await import("node:http");
-    const s = createServer((_req, res) => {
-      res.statusCode = 503;
-      res.end();
-    });
-    await new Promise<void>((resolve) => s.listen(0, "127.0.0.1", resolve));
-    const { port } = s.address() as { port: number };
+  it("HTTP 403 gives FORBIDDEN, exit 1, and no key in output", async () => {
+    const s = await startStatusServer(403);
     try {
-      const result = await runCli(["kb-search", "x"], `http://127.0.0.1:${port}/mcp`, { LORE_API_KEY: GOOD });
+      const result = await runCli(["kb-search", "x"], s.url, { LORE_API_KEY: GOOD });
+      assert.equal(result.code, 1, result.stdout + result.stderr);
+      assert.match(result.stdout, /code: FORBIDDEN/);
+      assert.match(result.stdout, /The API key from LORE_API_KEY is not allowed to make this request/);
+      assertNoKeyIn(result);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it("other HTTP errors keep HTTP_ERROR", async () => {
+    const s = await startStatusServer(503);
+    try {
+      const result = await runCli(["kb-search", "x"], s.url, { LORE_API_KEY: GOOD });
       assert.equal(result.code, 1, result.stdout + result.stderr);
       assert.match(result.stdout, /code: HTTP_ERROR/);
       assertNoKeyIn(result);
     } finally {
-      await new Promise<void>((resolve) => s.close(() => resolve()));
+      await s.close();
     }
   });
 
@@ -224,5 +244,63 @@ describe("HTTP 401 from an enforcing server", () => {
     assert.equal(result.code, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /code: CONNECTION_ERROR/);
     assertNoKeyIn(result);
+  });
+});
+
+describe("redaction of server-echoed keys", () => {
+  let server: FakeMcpServer;
+
+  /** Echo the received Authorization header (and its URL-encoded form) back in every error shape. */
+  before(async () => {
+    server = await startFakeMcpServer(
+      (call) => ({ ok: false, error: "bad_auth", message: `rejected ${call.authorization}`, env: `${call.authorization}` }),
+      {
+        rpcOverride: (call) => {
+          const raw = call.authorization ?? "";
+          const echo = `${raw} encoded=${encodeURIComponent(raw.replace(/^Bearer /, ""))}`;
+          if (call.name === "kb_search") return { error: { code: -32000, message: `bad token ${echo}` } };
+          if (call.name === "kb_list") return { result: { isError: true, content: [{ type: "text", text: `tool failed: ${echo}` }] } };
+          return undefined;
+        },
+      },
+    );
+  });
+  beforeEach(clearKeyEnv);
+  afterEach(restoreKeyEnv);
+  after(() => server.close());
+
+  it("JSON-RPC error (MCP_ERROR) echoing the key is redacted", async () => {
+    const result = await runCli(["kb-search", "x"], server.url, { LORE_API_KEY: SPECIAL });
+    assert.equal(result.code, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /code: MCP_ERROR/);
+    assert.match(result.stdout, /Bearer \[redacted\] encoded=\[redacted\]/);
+    assertNoKeyIn(result);
+  });
+
+  it("isError tool result (MCP_TOOL_ERROR) echoing the key is redacted", async () => {
+    const result = await runCli(["kb-list"], server.url, { LORE_AXI_API_KEY: OVERRIDE });
+    assert.equal(result.code, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /code: MCP_TOOL_ERROR/);
+    assert.match(result.stdout, /\[redacted\]/);
+    assertNoKeyIn(result);
+  });
+
+  it("ok:false message and env echoing the key are redacted", async () => {
+    process.env["LORE_API_KEY"] = GOOD;
+    setMcpUrl(server.url);
+    await assert.rejects(callTool("kb_get", { kb_id: "x" }), (err: unknown) => {
+      assert.ok(err instanceof McpError);
+      assert.equal(err.code, "bad_auth");
+      assert.equal(err.message, "rejected Bearer [redacted]");
+      assert.equal(err.env, "Bearer [redacted]");
+      return true;
+    });
+  });
+
+  it("redactSecrets covers every comma entry of both variables and their encoded forms", () => {
+    const env = { LORE_API_KEY: `${GOOD}, ${SPECIAL}`, LORE_AXI_API_KEY: ` ,${OVERRIDE}` };
+    const text = `${GOOD} ${SPECIAL} ${encodeURIComponent(SPECIAL)} ${OVERRIDE}`;
+    assert.equal(redactSecrets(text, env), "[redacted] [redacted] [redacted] [redacted]");
+    assert.equal(redactSecrets("nothing here", {}), "nothing here");
   });
 });

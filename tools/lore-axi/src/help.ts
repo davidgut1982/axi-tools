@@ -70,8 +70,12 @@ Environment:
   LORE_AXI_API_KEY   Lore API key for this CLI; overrides LORE_API_KEY
   LORE_API_KEY       Lore API key, shared with other Lore clients
   A key is sent as "Authorization: Bearer <key>". A comma-separated list uses
-  the first entry. With no key set, no Authorization header is sent. HTTP 401
-  from the server exits 1 with code UNAUTHORIZED.
+  the first entry. A variable whose first entry is empty (e.g.
+  LORE_AXI_API_KEY=" ,x") counts as unset and falls through to LORE_API_KEY.
+  With no key set, no Authorization header is sent. HTTP 401 exits 1 with code
+  UNAUTHORIZED, HTTP 403 with code FORBIDDEN.
+  Over the default http:// URL the key travels in cleartext: use it only on a
+  trusted network, or point LORE_MCP_URL at an https:// endpoint.
 
 Run with no arguments to see the dashboard.
 Run \`lore-axi <command> --help\` for per-command details.

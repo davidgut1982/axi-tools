@@ -21,6 +21,12 @@ export interface FakeMcpServerOptions {
    * `Authorization: Bearer <one of these keys>` get 401 {"error":"unauthorized"}.
    */
   requireApiKeys?: string[];
+  /**
+   * Replace the normal JSON-RPC body for a call: return e.g. `{ error: {...} }`
+   * for a JSON-RPC error or `{ result: { isError: true, ... } }` for a tool error.
+   * Return undefined to fall back to `respond`.
+   */
+  rpcOverride?: (call: RecordedCall) => Record<string, unknown> | undefined;
 }
 
 export interface FakeMcpServer {
@@ -63,13 +69,10 @@ export async function startFakeMcpServer(
         res.end(JSON.stringify({ error: "unauthorized" }));
         return;
       }
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: rpc.id,
-          result: { content: [{ type: "text", text: JSON.stringify(respond(call)) }] },
-        }),
-      );
+      const body = options.rpcOverride?.(call) ?? {
+        result: { content: [{ type: "text", text: JSON.stringify(respond(call)) }] },
+      };
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, ...body }));
     });
   });
 
@@ -79,6 +82,20 @@ export async function startFakeMcpServer(
     url: `http://127.0.0.1:${port}/mcp`,
     calls,
     close: () => new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
+  };
+}
+
+/** A server that answers every request with a bare HTTP status, for non-2xx tests. */
+export async function startStatusServer(status: number): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = createServer((_req, res) => {
+    res.statusCode = status;
+    res.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}/mcp`,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
 

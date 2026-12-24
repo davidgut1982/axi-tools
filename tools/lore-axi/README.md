@@ -38,9 +38,11 @@ When the Lore server has API key auth turned on, set a key and lore-axi sends `A
 | `LORE_API_KEY` | 2 | The same variable the kb script and the Hermes plugin read |
 | neither set | n/a | No `Authorization` header is sent (unchanged behavior) |
 
-Either variable may hold a comma-separated list, the same format as the server's `LORE_API_KEY`. lore-axi sends only the first entry, trimmed. A variable that is empty, or whose first entry is empty, counts as unset, so an empty `LORE_AXI_API_KEY` falls back to `LORE_API_KEY`. A key containing characters that are not allowed in an HTTP header fails with `INVALID_API_KEY` before any request is made.
+Either variable may hold a comma-separated list, the same format as the server's `LORE_API_KEY`. lore-axi sends only the first entry, trimmed. A variable that is empty, or whose first entry is empty after trimming, counts as unset and falls through to the next one. For example, `LORE_AXI_API_KEY=" ,x"` is ignored (the `x` is not used) and `LORE_API_KEY` applies. A key containing characters that are not allowed in an HTTP header fails with `INVALID_API_KEY` before any request is made.
 
-The key is never printed. `lore-axi setup config` reports `api_key: set` plus `api_key_source` (the variable it came from), or `api_key: not set`.
+**Cleartext warning:** the default URL is plain `http://`, so the key crosses the LAN unencrypted and anyone who can sniff that segment can read it. Use a key only on a trusted network, or set `LORE_MCP_URL` to an `https://` endpoint (for example behind a TLS reverse proxy).
+
+The key is never printed. Error messages and help lines pass through a redactor that replaces every configured key entry (and its URL-encoded form) with `[redacted]`, including text the server echoes back. `lore-axi setup config` reports `api_key: set` plus `api_key_source` (the variable it came from), or `api_key: not set`.
 
 ```shell
 export LORE_API_KEY=lore_xxx
@@ -81,6 +83,7 @@ lore-axi kb-embeddings --limit 500 --confirm-production
 | Server returned `ok: false` | the server's code, e.g. `not_found`, `production_guard` | 1 |
 | Server unreachable | `CONNECTION_ERROR` (message includes the URL) | 1 |
 | HTTP 401 (missing or wrong API key) | `UNAUTHORIZED` | 1 |
+| HTTP 403 (key not allowed to do this) | `FORBIDDEN` | 1 |
 | API key has characters not allowed in a header | `INVALID_API_KEY` | 1 |
 | Other non-2xx HTTP, bad JSON, JSON-RPC error | `HTTP_ERROR`, `PARSE_ERROR`, `MCP_ERROR`, `MCP_TOOL_ERROR` | 1 |
 

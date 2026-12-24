@@ -1,5 +1,5 @@
 import { AxiError } from "axi-sdk-js";
-import { resolveApiKey, unauthorizedHelp } from "./api-key.js";
+import { forbiddenHelp, redactSecrets, resolveApiKey, unauthorizedHelp } from "./api-key.js";
 
 /**
  * Lightweight JSON-RPC client for the lore MCP server.
@@ -60,7 +60,7 @@ export async function callTool(
     });
   } catch (err) {
     throw new McpError(
-      `Failed to connect to lore MCP server at ${url}: ${redact(describeCause(err), apiKey?.value)}`,
+      `Failed to connect to lore MCP server at ${url}: ${describeCause(err)}`,
       "CONNECTION_ERROR",
       [
         "Check that the lore MCP server is running and reachable",
@@ -75,6 +75,10 @@ export async function callTool(
       "UNAUTHORIZED",
       unauthorizedHelp(apiKey),
     );
+  }
+
+  if (response.status === 403) {
+    throw new McpError(`MCP server at ${url} returned 403 Forbidden`, "FORBIDDEN", forbiddenHelp(apiKey));
   }
 
   if (!response.ok) {
@@ -174,22 +178,22 @@ function describeCause(err: unknown): string {
   return err.message;
 }
 
-/** Defense in depth: strip the API key from any text that came from fetch internals. */
-function redact(text: string, secret: string | undefined): string {
-  return secret ? text.split(secret).join("[redacted]") : text;
-}
-
 /**
  * Structured error thrown by the MCP client. Extends AxiError so the AXI runner
  * renders its specific code (instead of UNKNOWN) and exits non-zero.
  * `env` is the server's reported environment (e.g. "production") for ok:false results.
+ *
+ * Every McpError passes through here, so this is the one place the configured
+ * API key is redacted from the message, help lines and env. That covers text
+ * from fetch internals and anything the server echoes back (JSON-RPC errors,
+ * isError results, ok:false payloads).
  */
 export class McpError extends AxiError {
   readonly env: string | undefined;
 
   constructor(message: string, code: string, suggestions: string[] = [], env?: string) {
-    super(message, code, suggestions);
+    super(redactSecrets(message), code, suggestions.map((s) => redactSecrets(s)));
     this.name = "McpError";
-    this.env = env;
+    this.env = env === undefined ? undefined : redactSecrets(env);
   }
 }

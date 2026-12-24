@@ -37,9 +37,43 @@ export function resolveApiKey(env: NodeJS.ProcessEnv = process.env): ApiKey | un
   return undefined;
 }
 
+export const REDACTED = "[redacted]";
+
+/**
+ * Replace every configured key in `text` with "[redacted]". This covers all
+ * comma-separated entries of both variables, not only the one that is sent,
+ * plus their URL-encoded forms. It never throws (a header-unsafe key still
+ * gets redacted), so it is safe to call from error constructors.
+ */
+export function redactSecrets(text: string, env: NodeJS.ProcessEnv = process.env): string {
+  const secrets = new Set<string>();
+  for (const source of API_KEY_ENV_VARS) {
+    for (const entry of (env[source] ?? "").split(",")) {
+      const value = entry.trim();
+      if (value.length === 0) continue;
+      secrets.add(value);
+      secrets.add(encodeURIComponent(value));
+    }
+  }
+  // Longest first, so a key that contains a shorter key is replaced whole.
+  let out = text;
+  for (const secret of [...secrets].sort((a, b) => b.length - a.length)) {
+    out = out.split(secret).join(REDACTED);
+  }
+  return out;
+}
+
 /** Status line for `setup config`: never the value. */
 export function describeApiKey(key: ApiKey | undefined): Record<string, string> {
   return key ? { api_key: "set", api_key_source: key.source } : { api_key: "not set" };
+}
+
+/** Help lines for an HTTP 403: the key was accepted as a key but is not allowed to do this. */
+export function forbiddenHelp(key: ApiKey | undefined): string[] {
+  return [
+    key ? `The API key from ${key.source} is not allowed to make this request` : "No API key was sent",
+    "Check the key's permissions on the Lore server",
+  ];
 }
 
 /** Help lines for an HTTP 401 from the server. Names the variable, never the value. */
