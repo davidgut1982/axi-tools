@@ -58,12 +58,20 @@ Commands by domain:
 
   Setup:
     setup hooks           Install agent session-start hooks (ambient context)
-    setup config          Show current MCP server URL
+    setup config          Show current MCP server URL and whether an API key is set
 
 Production guard: on a server with LORE_ENV=production, journal-delete,
 inv-delete-note, inv-delete-exp, non-dry-run kb-embeddings, and kb-ingest-dir
 matching 100 or more files also need --confirm-production. It is never sent
 unless you pass it.
+
+Environment:
+  LORE_MCP_URL       Server URL (default http://192.168.1.21:5555/mcp)
+  LORE_AXI_API_KEY   Lore API key for this CLI; overrides LORE_API_KEY
+  LORE_API_KEY       Lore API key, shared with other Lore clients
+  A key is sent as "Authorization: Bearer <key>". A comma-separated list uses
+  the first entry. With no key set, no Authorization header is sent. HTTP 401
+  from the server exits 1 with code UNAUTHORIZED.
 
 Run with no arguments to see the dashboard.
 Run \`lore-axi <command> --help\` for per-command details.
@@ -495,6 +503,7 @@ Examples:
 
 Setup commands:
   hooks    Install agent session-start hooks for Claude Code, Codex, and OpenCode
-  config   Show the current MCP server URL and env var
+  config   Show the current MCP server URL and env var, and whether a Lore API
+           key is set (api key: set / not set; the value is never shown)
 `,
 };

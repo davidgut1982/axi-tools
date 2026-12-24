@@ -7,7 +7,9 @@
     "axi-sdk-js@^0.1.7"
   ],
   "env": {
-    "LORE_MCP_URL": "http://192.168.1.21:5555/mcp"
+    "LORE_MCP_URL": "http://192.168.1.21:5555/mcp",
+    "LORE_API_KEY": "",
+    "LORE_AXI_API_KEY": ""
   },
   "commands": [
     {"name":"kb-add","desc":"Add a knowledge base entry","args":["<topic>","<title>","<content>","--tags","--author","--source-type"]},
@@ -51,7 +53,7 @@
     {"name":"telemetry-refresh-hard-negatives","desc":"Refresh hard negative pairs from recent telemetry","args":["--since","--dry-run"]},
     {"name":"telemetry-get-hard-negatives","desc":"Get hard negative pairs with filtering","args":["--signal-type","--limit","--doc-id","--query-text"]},
     {"name":"config-snapshot","desc":"Snapshot the current lore configuration","args":["<name>","[key=value...]"]},
-    {"name":"setup","desc":"Install session-start hooks or show the MCP server URL","args":["hooks|config"]}
+    {"name":"setup","desc":"Install session-start hooks or show the MCP server URL and API key status","args":["hooks|config"]}
   ],
   "plugin": "plugin/axi-lore-axi.js"
 }

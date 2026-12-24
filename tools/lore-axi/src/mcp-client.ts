@@ -1,10 +1,13 @@
 import { AxiError } from "axi-sdk-js";
+import { resolveApiKey, unauthorizedHelp } from "./api-key.js";
 
 /**
  * Lightweight JSON-RPC client for the lore MCP server.
  *
  * Uses HTTP POST transport — every call is a single round-trip.
  * The MCP URL defaults to `LORE_MCP_URL` env var or `http://192.168.1.21:5555/mcp`.
+ * When a Lore API key is configured (see api-key.ts), every request carries
+ * `Authorization: Bearer <key>`; with no key, no Authorization header is sent.
  */
 export interface McpToolCall {
   name: string;
@@ -38,6 +41,9 @@ export async function callTool(
   args: Record<string, unknown> = {},
 ): Promise<Record<string, unknown> | string> {
   const url = getMcpUrl();
+  const apiKey = resolveApiKey();
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (apiKey) headers["Authorization"] = `Bearer ${apiKey.value}`;
   const body = JSON.stringify({
     jsonrpc: "2.0",
     method: "tools/call",
@@ -49,17 +55,25 @@ export async function callTool(
   try {
     response = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body,
     });
   } catch (err) {
     throw new McpError(
-      `Failed to connect to lore MCP server at ${url}: ${describeCause(err)}`,
+      `Failed to connect to lore MCP server at ${url}: ${redact(describeCause(err), apiKey?.value)}`,
       "CONNECTION_ERROR",
       [
         "Check that the lore MCP server is running and reachable",
         "Set LORE_MCP_URL to override the server URL (`lore-axi setup config` shows the current one)",
       ],
+    );
+  }
+
+  if (response.status === 401) {
+    throw new McpError(
+      `MCP server at ${url} returned 401 Unauthorized`,
+      "UNAUTHORIZED",
+      unauthorizedHelp(apiKey),
     );
   }
 
@@ -158,6 +172,11 @@ function describeCause(err: unknown): string {
   const cause: unknown = (err as Error & { cause?: unknown }).cause;
   if (cause instanceof Error && cause.message) return `${err.message} (${cause.message})`;
   return err.message;
+}
+
+/** Defense in depth: strip the API key from any text that came from fetch internals. */
+function redact(text: string, secret: string | undefined): string {
+  return secret ? text.split(secret).join("[redacted]") : text;
 }
 
 /**
