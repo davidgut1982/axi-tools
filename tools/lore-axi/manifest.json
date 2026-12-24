@@ -13,7 +13,7 @@
   },
   "commands": [
     {"name":"kb-add","desc":"Add a knowledge base entry","args":["<topic>","<title>","<content>","--tags","--author","--source-type"]},
-    {"name":"kb-search","desc":"Search the knowledge base with FTS5. Use --semantic or --hybrid for vector search","args":["<query>","--topic","--limit","--semantic","--hybrid"]},
+    {"name":"kb-search","desc":"Search the knowledge base with FTS5. Use --semantic or --hybrid for vector search","args":["<query>","--topic","--exclude-topics","--limit","--semantic","--hybrid"]},
     {"name":"kb-get","desc":"Get full KB entry by ID","args":["<id>"]},
     {"name":"kb-list","desc":"List KB entries, optionally filtered by topic","args":["--topic","--limit"]},
     {"name":"kb-update","desc":"Update an existing KB entry","args":["<id>","--title","--content","--topic","--tags"]},

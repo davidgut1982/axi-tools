@@ -52,6 +52,18 @@ lore-axi kb-search "lore axi" --limit 1
 
 If the server rejects a request with HTTP 401 (auth in `enforce` mode, key missing or wrong), lore-axi exits 1 with code `UNAUTHORIZED`. The help says whether a key was sent and which variable it came from. In `warn` mode the server accepts requests without a key, so nothing changes on the client.
 
+## Excluding topics: `kb-search --exclude-topics`
+
+```shell
+lore-axi kb-search "backup schedule" --hybrid --exclude-topics hermes-conversations,scratch
+```
+
+Repeatable and/or comma-separated. Matching ignores case and surrounding whitespace, and entries without a topic are kept. If `--topic` names an excluded topic, nothing is returned. The server filters before it applies `--limit`.
+
+If the server is too old to know `exclude_topics`, lore-axi searches again without it, over-fetches (3x the limit, at least 30, at most 200), filters locally, and adds `exclude_topics_applied: client` to the output. That can return fewer than `--limit` entries. Any other error is reported as usual. Without the flag, requests and output are unchanged.
+
+A lore-axi older than this flag ignores it silently and does not filter.
+
 ## Production guard: `--confirm-production`
 
 On a server running with `LORE_ENV=production`, these operations are refused with `production_guard` unless the request includes `confirm_production=true`:

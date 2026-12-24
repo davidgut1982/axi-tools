@@ -1,3 +1,5 @@
+import { AxiError } from "axi-sdk-js";
+
 /**
  * Minimal flag parser for AXI commands.
  * Supports `--key value`, `--key=value`, and boolean `--flag`.
@@ -54,6 +56,35 @@ export function withConfirmProduction(
   const value = flags[CONFIRM_PRODUCTION_FLAG];
   if (value === true || value === "true") params.confirm_production = true;
   return params;
+}
+
+/**
+ * Collect a list flag that may be repeated and/or comma-separated:
+ * `--name a --name b,c` and `--name=a,b,c` both give ["a", "b", "c"].
+ * Returns undefined when the flag is absent. parseFlags keeps only the last
+ * occurrence of a flag, so lists read `args` directly. Throws when an
+ * occurrence has no usable value: ignoring it would silently drop a filter.
+ */
+export function parseListFlag(args: string[], name: string): string[] | undefined {
+  const flag = `--${name}`;
+  const values: string[] = [];
+  let given = false;
+
+  for (let i = 0; i < args.length; i++) {
+    let raw: string | undefined;
+    if (args[i] === flag) raw = args[i + 1]?.startsWith("--") ? undefined : args[i + 1];
+    else if (args[i].startsWith(`${flag}=`)) raw = args[i].slice(flag.length + 1);
+    else continue;
+
+    given = true;
+    const items = (raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (items.length === 0) {
+      throw new AxiError(`${flag} needs a value`, "VALIDATION_ERROR", [`${flag} <a,b,...> (repeatable)`]);
+    }
+    values.push(...items);
+  }
+
+  return given ? [...new Set(values)] : undefined;
 }
 
 /** Parse a `--limit` flag into a clamped positive integer. */

@@ -1,6 +1,6 @@
 import { AxiError } from "axi-sdk-js";
-import { callTool } from "../mcp-client.js";
-import { CONFIRM_PRODUCTION_FLAG, parseFlags, parseKeyValuePairs, coerceValue, withConfirmProduction } from "../args.js";
+import { callTool, isUnknownArgumentError } from "../mcp-client.js";
+import { CONFIRM_PRODUCTION_FLAG, parseFlags, parseKeyValuePairs, parseListFlag, coerceValue, withConfirmProduction } from "../args.js";
 
 /** kb-add <topic> <title> <content> [flags] */
 export async function kbAdd(args: string[]) {
@@ -31,7 +31,44 @@ export async function kbSearch(args: string[]) {
   if (flags.semantic) params.semantic = true;
   if (flags.hybrid) params.hybrid = true;
 
-  return callTool("kb_search", params);
+  const excludeTopics = parseListFlag(args, "exclude-topics");
+  if (!excludeTopics) return callTool("kb_search", params);
+
+  try {
+    return await callTool("kb_search", { ...params, exclude_topics: excludeTopics });
+  } catch (err) {
+    if (!isUnknownArgumentError(err, "exclude_topics")) throw err;
+    return searchThenExclude(params, excludeTopics);
+  }
+}
+
+/** The server's default and maximum top_k for kb_search. */
+const DEFAULT_TOP_K = 20;
+const MAX_TOP_K = 200;
+
+/**
+ * --exclude-topics for a server without `exclude_topics`: over-fetch, drop the
+ * excluded topics here, then cut to the requested size. Best effort, since it
+ * can return too few hits when excluded topics fill the over-fetched window.
+ * The result is marked with `exclude_topics_applied: client`.
+ */
+async function searchThenExclude(params: Record<string, unknown>, excludeTopics: string[]) {
+  const wanted = (params.top_k as number | undefined) ?? DEFAULT_TOP_K;
+  const response = await callTool("kb_search", { ...params, top_k: Math.min(MAX_TOP_K, Math.max(wanted * 3, 30)) });
+  if (typeof response === "string") return response;
+
+  const data = response.data as { results?: Array<{ topic?: string | null }> } | undefined;
+  if (!Array.isArray(data?.results)) return response;
+
+  const normalize = (topic: string) => topic.trim().toLowerCase();
+  const excluded = new Set(excludeTopics.map(normalize));
+  const results = data.results.filter((r) => r.topic == null || !excluded.has(normalize(r.topic))).slice(0, wanted);
+  return {
+    ...response,
+    message: `Found ${results.length} KB entries (topics excluded by lore-axi)`,
+    exclude_topics_applied: "client",
+    data: { ...data, results, count: results.length },
+  };
 }
 
 /** kb-get <id> */

@@ -6,7 +6,7 @@ Commands by domain:
 
   KB (Knowledge Base):
     kb-add <topic> <title> <content> [--tags tag1,tag2] [--author author] [--source-type type]
-    kb-search <query> [--topic topic] [--limit 20] [--semantic] [--hybrid]
+    kb-search <query> [--topic topic] [--exclude-topics a,b] [--limit 20] [--semantic] [--hybrid]
     kb-get <id>
     kb-list [--topic topic] [--limit 100]
     kb-update <id> [--title title] [--content content] [--topic topic] [--tags tag1,tag2]
@@ -103,6 +103,7 @@ Search the knowledge base with FTS5. Use --semantic or --hybrid for vector searc
 
 Flags:
   --topic topic    Filter by topic
+  --exclude-topics a,b  Drop entries in these topics (repeatable; ignores case; wins over --topic)
   --limit n        Max results (default 20)
   --semantic       Use semantic (vector) search
   --hybrid         Use hybrid (semantic + lexical) search
@@ -110,6 +111,7 @@ Flags:
 Examples:
   lore-axi kb-search "React hooks cleanup"
   lore-axi kb-search "server config" --hybrid --limit 10
+  lore-axi kb-search "server config" --exclude-topics hermes-conversations
 `,
 
   "kb-get": `lore-axi kb-get <id>
