@@ -58,6 +58,7 @@ import {
   telemetryGetHardNegatives,
 } from "../commands/telemetry.js";
 import { configSnapshot } from "../commands/config.js";
+import { describeApiKey, resolveApiKey } from "../api-key.js";
 import { getMcpUrl } from "../mcp-client.js";
 
 function readVersion(): string {
@@ -138,7 +139,7 @@ await runAxiCli({
       if (!sub) {
         throw new AxiError("setup subcommand is required", "VALIDATION_ERROR", [
           "lore-axi setup hooks    — Install session-start hooks",
-          "lore-axi setup config   — Show MCP server URL",
+          "lore-axi setup config   — Show MCP server URL and API key status",
         ]);
       }
 
@@ -155,12 +156,14 @@ await runAxiCli({
           mcp_server_url: getMcpUrl(),
           env_var: "LORE_MCP_URL",
           description: "Set LORE_MCP_URL to override the default MCP server URL",
+          ...describeApiKey(resolveApiKey()),
+          api_key_env_vars: "LORE_AXI_API_KEY > LORE_API_KEY (first comma-separated entry)",
         };
       }
 
       throw new AxiError(`unknown setup command: ${sub}`, "VALIDATION_ERROR", [
         "lore-axi setup hooks    — Install session-start hooks",
-        "lore-axi setup config   — Show MCP server URL",
+        "lore-axi setup config   — Show MCP server URL and API key status",
       ]);
     },
   },

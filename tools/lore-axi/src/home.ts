@@ -4,6 +4,7 @@ const HELP = [
   "Run `lore-axi <domain>-<action> <args>` — see `--help` for all commands",
   "Run `lore-axi setup hooks` to install session hooks",
   "Set `LORE_MCP_URL` env var to change server (default: http://192.168.1.21:5555/mcp)",
+  "Set `LORE_API_KEY` (or `LORE_AXI_API_KEY`) if the server requires an API key",
 ];
 
 const DOMAINS = [

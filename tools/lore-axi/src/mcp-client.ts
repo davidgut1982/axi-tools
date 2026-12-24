@@ -1,10 +1,13 @@
 import { AxiError } from "axi-sdk-js";
+import { forbiddenHelp, redactSecrets, resolveApiKey, unauthorizedHelp } from "./api-key.js";
 
 /**
  * Lightweight JSON-RPC client for the lore MCP server.
  *
  * Uses HTTP POST transport — every call is a single round-trip.
  * The MCP URL defaults to `LORE_MCP_URL` env var or `http://192.168.1.21:5555/mcp`.
+ * When a Lore API key is configured (see api-key.ts), every request carries
+ * `Authorization: Bearer <key>`; with no key, no Authorization header is sent.
  */
 export interface McpToolCall {
   name: string;
@@ -38,6 +41,9 @@ export async function callTool(
   args: Record<string, unknown> = {},
 ): Promise<Record<string, unknown> | string> {
   const url = getMcpUrl();
+  const apiKey = resolveApiKey();
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (apiKey) headers["Authorization"] = `Bearer ${apiKey.value}`;
   const body = JSON.stringify({
     jsonrpc: "2.0",
     method: "tools/call",
@@ -49,7 +55,7 @@ export async function callTool(
   try {
     response = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body,
     });
   } catch (err) {
@@ -61,6 +67,18 @@ export async function callTool(
         "Set LORE_MCP_URL to override the server URL (`lore-axi setup config` shows the current one)",
       ],
     );
+  }
+
+  if (response.status === 401) {
+    throw new McpError(
+      `MCP server at ${url} returned 401 Unauthorized`,
+      "UNAUTHORIZED",
+      unauthorizedHelp(apiKey),
+    );
+  }
+
+  if (response.status === 403) {
+    throw new McpError(`MCP server at ${url} returned 403 Forbidden`, "FORBIDDEN", forbiddenHelp(apiKey));
   }
 
   if (!response.ok) {
@@ -164,13 +182,18 @@ function describeCause(err: unknown): string {
  * Structured error thrown by the MCP client. Extends AxiError so the AXI runner
  * renders its specific code (instead of UNKNOWN) and exits non-zero.
  * `env` is the server's reported environment (e.g. "production") for ok:false results.
+ *
+ * Every McpError passes through here, so this is the one place the configured
+ * API key is redacted from the message, help lines and env. That covers text
+ * from fetch internals and anything the server echoes back (JSON-RPC errors,
+ * isError results, ok:false payloads).
  */
 export class McpError extends AxiError {
   readonly env: string | undefined;
 
   constructor(message: string, code: string, suggestions: string[] = [], env?: string) {
-    super(message, code, suggestions);
+    super(redactSecrets(message), code, suggestions.map((s) => redactSecrets(s)));
     this.name = "McpError";
-    this.env = env;
+    this.env = env === undefined ? undefined : redactSecrets(env);
   }
 }

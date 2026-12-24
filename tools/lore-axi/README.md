@@ -28,6 +28,30 @@ ln -sf "$PWD/tools/lore-axi/bin/lore-axi" /usr/local/bin/lore-axi
 
 Server URL: `LORE_MCP_URL`, default `http://192.168.1.21:5555/mcp`. `lore-axi setup config` shows the URL in use.
 
+## API key
+
+When the Lore server has API key auth turned on, set a key and lore-axi sends `Authorization: Bearer <key>` on every MCP request:
+
+| Variable | Precedence | Notes |
+|----------|------------|-------|
+| `LORE_AXI_API_KEY` | 1 (wins) | Override for this CLI only |
+| `LORE_API_KEY` | 2 | The same variable the kb script and the Hermes plugin read |
+| neither set | n/a | No `Authorization` header is sent (unchanged behavior) |
+
+Either variable may hold a comma-separated list, the same format as the server's `LORE_API_KEY`. lore-axi sends only the first entry, trimmed. A variable that is empty, or whose first entry is empty after trimming, counts as unset and falls through to the next one. For example, `LORE_AXI_API_KEY=" ,x"` is ignored (the `x` is not used) and `LORE_API_KEY` applies. A key containing characters that are not allowed in an HTTP header fails with `INVALID_API_KEY` before any request is made.
+
+**Cleartext warning:** the default URL is plain `http://`, so the key crosses the LAN unencrypted and anyone who can sniff that segment can read it. Use a key only on a trusted network, or set `LORE_MCP_URL` to an `https://` endpoint (for example behind a TLS reverse proxy).
+
+The key is never printed. Error messages and help lines pass through a redactor that replaces every configured key entry (and its URL-encoded form) with `[redacted]`, including text the server echoes back. `lore-axi setup config` reports `api_key: set` plus `api_key_source` (the variable it came from), or `api_key: not set`.
+
+```shell
+export LORE_API_KEY=lore_xxx
+lore-axi setup config
+lore-axi kb-search "lore axi" --limit 1
+```
+
+If the server rejects a request with HTTP 401 (auth in `enforce` mode, key missing or wrong), lore-axi exits 1 with code `UNAUTHORIZED`. The help says whether a key was sent and which variable it came from. In `warn` mode the server accepts requests without a key, so nothing changes on the client.
+
 ## Production guard: `--confirm-production`
 
 On a server running with `LORE_ENV=production`, these operations are refused with `production_guard` unless the request includes `confirm_production=true`:
@@ -58,7 +82,10 @@ lore-axi kb-embeddings --limit 500 --confirm-production
 | Usage or validation error | `VALIDATION_ERROR` | 2 |
 | Server returned `ok: false` | the server's code, e.g. `not_found`, `production_guard` | 1 |
 | Server unreachable | `CONNECTION_ERROR` (message includes the URL) | 1 |
-| Non-2xx HTTP, bad JSON, JSON-RPC error | `HTTP_ERROR`, `PARSE_ERROR`, `MCP_ERROR`, `MCP_TOOL_ERROR` | 1 |
+| HTTP 401 (missing or wrong API key) | `UNAUTHORIZED` | 1 |
+| HTTP 403 (key not allowed to do this) | `FORBIDDEN` | 1 |
+| API key has characters not allowed in a header | `INVALID_API_KEY` | 1 |
+| Other non-2xx HTTP, bad JSON, JSON-RPC error | `HTTP_ERROR`, `PARSE_ERROR`, `MCP_ERROR`, `MCP_TOOL_ERROR` | 1 |
 
 ## Development
 

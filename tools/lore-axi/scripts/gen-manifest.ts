@@ -36,7 +36,7 @@ export const MANIFEST_PATH = join(ROOT, "manifest.json");
 
 /** Commands whose help text has no usable one-line description or flag list. */
 const OVERRIDES: Record<string, Omit<ManifestCommand, "name">> = {
-  setup: { desc: "Install session-start hooks or show the MCP server URL", args: ["hooks|config"] },
+  setup: { desc: "Install session-start hooks or show the MCP server URL and API key status", args: ["hooks|config"] },
 };
 
 interface PackageJson {
@@ -109,7 +109,7 @@ export function buildManifest(): Manifest {
     description: "Knowledge base, journal, investigations, MCP index, search and telemetry for the lore MCP server",
     runtime: `node ${(pkg.engines?.node ?? ">=18").replace(/^>=\s*/, ">= ")}`,
     dependencies: Object.entries(pkg.dependencies ?? {}).map(([dep, range]) => `${dep}@${range}`),
-    env: { LORE_MCP_URL: "http://192.168.1.21:5555/mcp" },
+    env: { LORE_MCP_URL: "http://192.168.1.21:5555/mcp", LORE_API_KEY: "", LORE_AXI_API_KEY: "" },
     commands: names.map((n) => commandFromHelp(n, COMMAND_HELP[n])),
     plugin: "plugin/axi-lore-axi.js",
   };
