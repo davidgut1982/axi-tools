@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { AxiError } from "axi-sdk-js";
 
 /**
@@ -16,6 +16,8 @@ import { AxiError } from "axi-sdk-js";
 export const API_KEY_ENV_VARS = ["LORE_AXI_API_KEY", "LORE_API_KEY"] as const;
 
 export const DEFAULT_MCP_URL = "http://192.168.1.21:5555/mcp";
+/** Where the env file's key may go: the same built-in URLs as the kb script. */
+const BUILT_IN_URLS = [DEFAULT_MCP_URL, "http://knowledge-mcp:5555/mcp"];
 const DEFAULT_ENV_FILE = "/etc/lore/api.env";
 
 export interface ApiKey {
@@ -64,14 +66,31 @@ function warnOnce(message: string): void {
 }
 
 /**
+ * True when Node routes fetch() through a proxy: NODE_USE_ENV_PROXY,
+ * --use-env-proxy (also via NODE_OPTIONS or a config file) or a preloaded
+ * dispatcher. Asking for the installed dispatcher covers every way to turn it
+ * on; anything but the plain Agent counts.
+ */
+function fetchIsProxied(): boolean {
+  void globalThis.Request; // loads undici, which installs the dispatcher (reading `fetch` does not)
+  const globals = globalThis as unknown as Record<symbol, object | undefined>;
+  return Object.getOwnPropertySymbols(globalThis)
+    .filter((s) => s.description?.startsWith("undici.globalDispatcher"))
+    .some((s) => globals[s] !== undefined && globals[s].constructor.name !== "Agent");
+}
+
+/**
  * The key from the env file, for processes whose environment has none (cron,
  * systemd). The file is parsed, never executed. Its key is only released when
- * `url` is exactly the built-in default or the LORE_MCP_URL named in the same
+ * `url` is exactly a built-in URL or the LORE_MCP_URL named in the same
  * file, so a LORE_MCP_URL in the environment cannot send it elsewhere.
  */
 function keyFromFile(path: string, url: string): ApiKey | undefined {
+  if (path === "/dev/null") return undefined;
   let text: string;
   try {
+    // Regular files only: reading a FIFO would hang.
+    if (!statSync(path).isFile()) throw new Error("not a regular file");
     text = readFileSync(path, "utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") warnOnce(`cannot read ${path}; no API key sent`);
@@ -85,8 +104,12 @@ function keyFromFile(path: string, url: string): ApiKey | undefined {
   const raw = vars["LORE_API_KEY"];
   if (!raw) return undefined;
   fileKeys.add(raw);
-  if (url !== DEFAULT_MCP_URL && url !== vars["LORE_MCP_URL"]) {
-    warnOnce(`key in ${path} not sent: the URL is not the default or that file's LORE_MCP_URL`);
+  if (!BUILT_IN_URLS.includes(url) && url !== vars["LORE_MCP_URL"]) {
+    warnOnce(`key in ${path} not sent: the URL is not a default or that file's LORE_MCP_URL`);
+    return undefined;
+  }
+  if (fetchIsProxied()) {
+    warnOnce(`key in ${path} not sent: Node is set to use a proxy (NODE_USE_ENV_PROXY or --use-env-proxy)`);
     return undefined;
   }
   const key = parseKey(raw, path);
@@ -94,6 +117,8 @@ function keyFromFile(path: string, url: string): ApiKey | undefined {
 }
 
 export const REDACTED = "[redacted]";
+/** Shorter values are no real keys, and replacing them would garble ordinary text. */
+const MIN_REDACT_LENGTH = 8;
 
 /**
  * Replace every configured key in `text` with "[redacted]". This covers all
@@ -106,7 +131,7 @@ export function redactSecrets(text: string, env: NodeJS.ProcessEnv = process.env
   for (const raw of [...API_KEY_ENV_VARS.map((name) => env[name] ?? ""), ...fileKeys]) {
     for (const entry of raw.split(",")) {
       const value = entry.trim();
-      if (value.length === 0) continue;
+      if (value.length < MIN_REDACT_LENGTH) continue;
       secrets.add(value);
       secrets.add(encodeURIComponent(value));
     }
@@ -117,6 +142,14 @@ export function redactSecrets(text: string, env: NodeJS.ProcessEnv = process.env
     out = out.split(secret).join(REDACTED);
   }
   return out;
+}
+
+/** redactSecrets() for every string and object key inside a parsed JSON value. */
+export function redactDeep(value: unknown): unknown {
+  if (typeof value === "string") return redactSecrets(value);
+  if (Array.isArray(value)) return value.map(redactDeep);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [redactSecrets(k), redactDeep(v)]));
 }
 
 /** Status line for `setup config`: never the value. */

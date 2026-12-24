@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
@@ -61,6 +64,14 @@ describe("key file parsing", () => {
       assert.equal(resolveApiKey({ LORE_API_ENV_FILE: file }, DEFAULT_MCP_URL)?.value, expected);
     });
   }
+
+  it("is released for both built-in URLs that kb uses", () => {
+    writeFileSync(file, `LORE_API_KEY=${KEY}`);
+    for (const url of ["http://knowledge-mcp:5555/mcp", "http://192.168.1.21:5555/mcp"]) {
+      assert.equal(resolveApiKey({ LORE_API_ENV_FILE: file }, url)?.value, KEY, url);
+    }
+    assert.equal(resolveApiKey({ LORE_API_ENV_FILE: file }, "http://knowledge-mcp:5555/mcp/"), undefined);
+  });
 
   it("a header-unsafe key is rejected without echoing it", () => {
     writeFileSync(file, `LORE_API_KEY=${KEY}\u0001`);
@@ -158,5 +169,103 @@ describe("key file in the CLI", () => {
     assert.match(config.stdout, /api_key: set/);
     assert.ok(config.stdout.includes(file), config.stdout);
     assertNoKey(config);
+  });
+
+  it("only regular files are read, through symlinks too", async () => {
+    writeFileSync(file, forServer());
+    const fifo = join(dir, "fifo");
+    const link = join(dir, "link");
+    execFileSync("mkfifo", [fifo]);
+    symlinkSync(file, link);
+    const piped = await run({ LORE_API_ENV_FILE: fifo });
+    assert.equal(piped.code, 0, "timed out reading the FIFO");
+    assert.equal(piped.stderr, `lore-axi: warning: cannot read ${fifo}; no API key sent\n`);
+    for (const path of [link, "/dev/null"]) assert.equal((await run({ LORE_API_ENV_FILE: path })).stderr, "");
+    assert.deepEqual(server.calls.map((c) => c.authorization), [undefined, `Bearer ${KEY}`, undefined]);
+  });
+
+  describe("with Node's environment proxy", () => {
+    const flag = "--use-env-proxy";
+    const skip = process.allowedNodeEnvironmentFlags.has(flag) ? false : `this Node has no ${flag}`;
+    const seen: Array<string | undefined> = [];
+    /** Records requests in absolute form and inside CONNECT tunnels. */
+    const proxy = createServer((req, res) => {
+      seen.push(req.headers.authorization);
+      res.end(JSON.stringify({ result: { content: [] } }));
+    });
+    proxy.on("connect", (_req, socket) => {
+      socket.write("HTTP/1.1 200 OK\r\n\r\n");
+      proxy.emit("connection", socket);
+    });
+    let proxyEnv: Record<string, string>;
+
+    before(async () => {
+      await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+      const url = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+      proxyEnv = { http_proxy: url, HTTP_PROXY: url, no_proxy: "", NO_PROXY: "" };
+    });
+    beforeEach(() => {
+      seen.length = 0;
+      writeFileSync(file, forServer());
+    });
+    after(() => {
+      proxy.closeAllConnections();
+      proxy.close();
+    });
+
+    const modes: Array<[string, Record<string, string>, string[]]> = [
+      ["NODE_USE_ENV_PROXY=1", { NODE_USE_ENV_PROXY: "1" }, []],
+      ["NODE_OPTIONS", { NODE_OPTIONS: flag }, []],
+      ["the command-line flag", {}, [flag]],
+    ];
+    for (const [name, env, nodeArgs] of modes) {
+      it(`withholds the key and warns: ${name}`, { skip }, async () => {
+        const result = await runCli(["kb-search", "x"], server.url, { LORE_API_ENV_FILE: file, ...proxyEnv, ...env }, nodeArgs);
+        assert.equal(result.code, 0, result.stdout + result.stderr);
+        assert.deepEqual(seen, [undefined]);
+        // Not anchored: Node 22 also prints its own EnvHttpProxyAgent warning.
+        assert.match(result.stderr, /lore-axi: warning: key in .* not sent: .*proxy.*\n/);
+        assertNoKey(result);
+      });
+    }
+
+    it("still sends the key directly when Node ignores the proxy variables", async () => {
+      const result = await run(proxyEnv);
+      assert.equal(result.stderr, "");
+      assert.deepEqual(seen, []);
+      assert.equal(server.calls[0].authorization, `Bearer ${KEY}`);
+    });
+  });
+});
+
+describe("redaction of successful responses", () => {
+  const echo = async (key: string, text: (auth: string) => string): Promise<CliResult> => {
+    const s = await startFakeMcpServer(undefined, {
+      rpcOverride: (call) => ({ result: { content: [{ type: "text", text: text(call.authorization ?? "") }] } }),
+    });
+    try {
+      return await runCli(["kb-get", "x"], s.url, { LORE_API_KEY: key });
+    } finally {
+      await s.close();
+    }
+  };
+
+  it("covers nested values, object keys and plain text", async () => {
+    const bodies = [
+      (auth: string) => JSON.stringify({ ok: true, data: { list: [auth], [auth]: 1, n: 5 } }),
+      (auth: string) => `plain ${auth}`,
+    ];
+    for (const body of bodies) {
+      const result = await echo(KEY, body);
+      assert.equal(result.code, 0, result.stdout + result.stderr);
+      assert.match(result.stdout, /Bearer \[redacted\]/);
+      assertNoKey(result);
+    }
+  });
+
+  it("does not touch output when the key is too short to be a real one", async () => {
+    const body = (): string => JSON.stringify({ ok: true, data: { note: "food" } });
+    assert.equal((await echo("o", body)).stdout, (await echo("", body)).stdout);
+    assert.equal(redactSecrets("food", { LORE_API_KEY: "o" }), "food");
   });
 });

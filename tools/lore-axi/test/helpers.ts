@@ -128,13 +128,20 @@ const API_KEY_VARS = ["LORE_API_KEY", "LORE_AXI_API_KEY"];
 /**
  * Run the real CLI entry point (via tsx) against the given MCP URL.
  * `env` adds variables on top of the inherited environment (minus any API key vars).
+ * `nodeArgs` are flags for node itself.
  */
-export function runCli(args: string[], mcpUrl: string, env: Record<string, string> = {}): Promise<CliResult> {
+export function runCli(
+  args: string[],
+  mcpUrl: string,
+  env: Record<string, string> = {},
+  nodeArgs: string[] = [],
+): Promise<CliResult> {
   const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !API_KEY_VARS.includes(k)));
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["--import", "tsx", CLI_ENTRY, ...args], {
+    const child = spawn(process.execPath, [...nodeArgs, "--import", "tsx", CLI_ENTRY, ...args], {
       env: { ...base, ...env, LORE_MCP_URL: mcpUrl },
       stdio: ["ignore", "pipe", "pipe"],
+      timeout: 30_000,
     });
     let stdout = "";
     let stderr = "";

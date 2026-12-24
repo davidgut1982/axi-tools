@@ -45,13 +45,13 @@ Either variable may hold a comma-separated list, the same format as the server's
 
 Cron jobs, systemd units and shells that don't source `/etc/lore/api.env` still get the key: lore-axi reads the file itself. `LORE_API_ENV_FILE` changes the path; `/dev/null` turns this off. The file is parsed, never executed. It accepts `KEY=value`, `export KEY=value`, matching single or double quotes, `#` comments and CRLF; the last assignment wins, and lines with unbalanced quotes are ignored.
 
-**The file's key is only sent to the Lore server.** The URL in use must be exactly the built-in default, or exactly the `LORE_MCP_URL` written in the same file. Setting `LORE_MCP_URL` only in the environment does not release it: lore-axi warns on stderr and sends no key. HTTP redirects are refused while the file's key is in use. To use another endpoint, add `LORE_MCP_URL=https://...` to the file, or set the key in the environment (an environment key goes to whatever URL is in use).
+**The file's key is only sent to the Lore server.** The URL in use must be exactly the built-in default or `http://knowledge-mcp:5555/mcp` (the same two URLs the kb script uses), or exactly the `LORE_MCP_URL` written in the same file. Setting `LORE_MCP_URL` only in the environment does not release it: lore-axi warns on stderr and sends no key. HTTP redirects are refused while the file's key is in use, and the key is withheld with a warning when Node is set to use a proxy (`NODE_USE_ENV_PROXY=1` or `--use-env-proxy`). To use another endpoint, add `LORE_MCP_URL=https://...` to the file, or set the key in the environment (an environment key goes to whatever URL is in use).
 
-A missing file is silent. A file that exists but can't be read gives one warning on stderr, and the request goes out without a key. stdout is not affected.
+A missing file is silent. A file that exists but can't be read, or isn't a regular file, gives one warning on stderr, and the request goes out without a key. stdout is not affected.
 
 **Cleartext warning:** the default URL is plain `http://`, so the key crosses the LAN unencrypted and anyone who can sniff that segment can read it. Use a key only on a trusted network, or set `LORE_MCP_URL` to an `https://` endpoint (for example behind a TLS reverse proxy).
 
-The key is never printed. Error messages and help lines pass through a redactor that replaces every configured key entry (and its URL-encoded form) with `[redacted]`, including text the server echoes back. `lore-axi setup config` reports `api_key: set` plus `api_key_source` (the variable or file it came from), or `api_key: not set`.
+The key is never printed. Responses, error messages and help lines pass through a redactor that replaces every configured key entry of 8 characters or more (and its URL-encoded form) with `[redacted]`, including text the server echoes back. `lore-axi setup config` reports `api_key: set` plus `api_key_source` (the variable or file it came from), or `api_key: not set`.
 
 ```shell
 export LORE_API_KEY=lore_xxx

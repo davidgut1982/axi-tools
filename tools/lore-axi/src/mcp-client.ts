@@ -1,5 +1,5 @@
 import { AxiError } from "axi-sdk-js";
-import { DEFAULT_MCP_URL, forbiddenHelp, redactSecrets, resolveApiKey, unauthorizedHelp } from "./api-key.js";
+import { DEFAULT_MCP_URL, forbiddenHelp, redactDeep, redactSecrets, resolveApiKey, unauthorizedHelp } from "./api-key.js";
 
 /**
  * Lightweight JSON-RPC client for the lore MCP server.
@@ -128,11 +128,11 @@ export async function callTool(
   try {
     parsed = JSON.parse(text);
   } catch {
-    return text;
+    return redactSecrets(text);
   }
 
   throwIfServerError(parsed);
-  return parsed as Record<string, unknown>;
+  return redactDeep(parsed) as Record<string, unknown>;
 }
 
 /**
