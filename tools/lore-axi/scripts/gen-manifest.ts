@@ -109,7 +109,12 @@ export function buildManifest(): Manifest {
     description: "Knowledge base, journal, investigations, MCP index, search and telemetry for the lore MCP server",
     runtime: `node ${(pkg.engines?.node ?? ">=18").replace(/^>=\s*/, ">= ")}`,
     dependencies: Object.entries(pkg.dependencies ?? {}).map(([dep, range]) => `${dep}@${range}`),
-    env: { LORE_MCP_URL: "http://192.168.1.21:5555/mcp", LORE_API_KEY: "", LORE_AXI_API_KEY: "" },
+    env: {
+      LORE_MCP_URL: "http://192.168.1.21:5555/mcp",
+      LORE_API_KEY: "",
+      LORE_AXI_API_KEY: "",
+      LORE_API_ENV_FILE: "/etc/lore/api.env",
+    },
     commands: names.map((n) => commandFromHelp(n, COMMAND_HELP[n])),
     plugin: "plugin/axi-lore-axi.js",
   };

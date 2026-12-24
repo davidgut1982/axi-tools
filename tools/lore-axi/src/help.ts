@@ -69,6 +69,10 @@ Environment:
   LORE_MCP_URL       Server URL (default http://192.168.1.21:5555/mcp)
   LORE_AXI_API_KEY   Lore API key for this CLI; overrides LORE_API_KEY
   LORE_API_KEY       Lore API key, shared with other Lore clients
+  LORE_API_ENV_FILE  File to read LORE_API_KEY from when neither variable is set
+                     (default /etc/lore/api.env; /dev/null disables). That key is
+                     only sent to the default URL, http://knowledge-mcp:5555/mcp,
+                     or the LORE_MCP_URL named in the same file.
   A key is sent as "Authorization: Bearer <key>". A comma-separated list uses
   the first entry. A variable whose first entry is empty (e.g.
   LORE_AXI_API_KEY=" ,x") counts as unset and falls through to LORE_API_KEY.

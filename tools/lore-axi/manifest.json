@@ -9,7 +9,8 @@
   "env": {
     "LORE_MCP_URL": "http://192.168.1.21:5555/mcp",
     "LORE_API_KEY": "",
-    "LORE_AXI_API_KEY": ""
+    "LORE_AXI_API_KEY": "",
+    "LORE_API_ENV_FILE": "/etc/lore/api.env"
   },
   "commands": [
     {"name":"kb-add","desc":"Add a knowledge base entry","args":["<topic>","<title>","<content>","--tags","--author","--source-type"]},
