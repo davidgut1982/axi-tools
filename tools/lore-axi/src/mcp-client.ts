@@ -95,11 +95,14 @@ export async function callTool(
     throw new McpError("MCP server returned non-JSON response", "PARSE_ERROR");
   }
 
-  const rpcResponse = data as { error?: { message: string; code: number }; result?: McpToolResult };
+  const rpcResponse = data as { error?: { message: string; code: number; data?: unknown }; result?: McpToolResult };
   if (rpcResponse.error) {
     throw new McpError(
       `MCP error: ${rpcResponse.error.message} (code ${rpcResponse.error.code})`,
       "MCP_ERROR",
+      [],
+      undefined,
+      firstNonEmpty(rpcResponse.error.data),
     );
   }
 
@@ -170,6 +173,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * True when the server rejected the call because it does not know argument
+ * `name` (a lore server older than this CLI). The server reports pydantic's
+ * validation text, one argument name per line followed by its problem:
+ *
+ *     1 validation error for call[kb_search]
+ *     exclude_topics
+ *       Unexpected keyword argument [type=unexpected_keyword_argument, ...]
+ *
+ * Matching the name on its own line keeps every other failure an error.
+ */
+export function isUnknownArgumentError(err: unknown, name: string): boolean {
+  if (!(err instanceof McpError)) return false;
+  const lines = `${err.message}\n${err.detail ?? ""}`.split("\n");
+  return lines.some((line, i) => line.trim() === name && /^\s*Unexpected keyword argument\b/.test(lines[i + 1] ?? ""));
+}
+
 /** fetch() wraps socket errors as `TypeError: fetch failed`; surface the underlying cause. */
 function describeCause(err: unknown): string {
   if (!(err instanceof Error)) return String(err);
@@ -182,18 +202,21 @@ function describeCause(err: unknown): string {
  * Structured error thrown by the MCP client. Extends AxiError so the AXI runner
  * renders its specific code (instead of UNKNOWN) and exits non-zero.
  * `env` is the server's reported environment (e.g. "production") for ok:false results.
+ * `detail` is the JSON-RPC error's `data` text. It is for code to inspect and is not rendered.
  *
  * Every McpError passes through here, so this is the one place the configured
- * API key is redacted from the message, help lines and env. That covers text
+ * API key is redacted from the message, help lines, env and detail. That covers text
  * from fetch internals and anything the server echoes back (JSON-RPC errors,
  * isError results, ok:false payloads).
  */
 export class McpError extends AxiError {
   readonly env: string | undefined;
+  readonly detail: string | undefined;
 
-  constructor(message: string, code: string, suggestions: string[] = [], env?: string) {
+  constructor(message: string, code: string, suggestions: string[] = [], env?: string, detail?: string) {
     super(redactSecrets(message), code, suggestions.map((s) => redactSecrets(s)));
     this.name = "McpError";
     this.env = env === undefined ? undefined : redactSecrets(env);
+    this.detail = detail === undefined ? undefined : redactSecrets(detail);
   }
 }
