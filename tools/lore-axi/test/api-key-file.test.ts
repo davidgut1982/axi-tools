@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, beforeEach, describe, it } from "node:test";
+import { after, before, beforeEach, describe, it, type TestContext } from "node:test";
 import { DEFAULT_MCP_URL, redactSecrets, resolveApiKey } from "../src/api-key.js";
 import { runCli, startFakeMcpServer, startStatusServer, type CliResult, type FakeMcpServer } from "./helpers.js";
 
@@ -16,20 +16,23 @@ let dir: string;
 let file: string;
 let server: FakeMcpServer;
 
-before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "lore-axi-key-"));
-  file = join(dir, "api.env");
-  server = await startFakeMcpServer((call) =>
-    call.name === "kb_get" ? { ok: false, error: "echo", message: `got ${call.authorization}` } : { ok: true, data: {} },
-  );
-});
-beforeEach(() => {
-  server.calls.length = 0;
-});
-after(async () => {
-  await server.close();
-  rmSync(dir, { recursive: true, force: true });
-});
+/** Call inside a describe: Node 22.0.0 does not wait for async hooks at the root of a file. */
+function useKeyFileAndServer(): void {
+  before(async () => {
+    dir = mkdtempSync(join(tmpdir(), "lore-axi-key-"));
+    file = join(dir, "api.env");
+    server = await startFakeMcpServer((call) =>
+      call.name === "kb_get" ? { ok: false, error: "echo", message: `got ${call.authorization}` } : { ok: true, data: {} },
+    );
+  });
+  beforeEach(() => {
+    server.calls.length = 0;
+  });
+  after(async () => {
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+}
 
 const run = (env: Record<string, string> = {}, args = ["kb-search", "x"]): Promise<CliResult> =>
   runCli(args, server.url, { LORE_API_ENV_FILE: file, ...env });
@@ -42,6 +45,8 @@ function assertNoKey(result: CliResult): void {
 }
 
 describe("key file parsing", () => {
+  useKeyFileAndServer();
+
   const cases: Array<[string, string, string | undefined]> = [
     ["plain", `LORE_API_KEY=${KEY}`, KEY],
     ["export and indentation", `  export  LORE_API_KEY=${KEY}\n`, KEY],
@@ -88,7 +93,49 @@ describe("key file parsing", () => {
   });
 });
 
+describe("fetch dispatcher check", () => {
+  useKeyFileAndServer();
+
+  /** Resolve the file's key as if Node had installed these dispatchers: [symbol description, class name]. */
+  const resolveWith = (t: TestContext, layout: Array<[string, string]>): string | undefined => {
+    writeFileSync(file, `LORE_API_KEY=${KEY}`);
+    const globals = globalThis as unknown as Record<symbol, unknown>;
+    const symbols = layout.map(([description, name]) => {
+      const symbol = Symbol(description);
+      globals[symbol] = new { [name]: class {} }[name]();
+      return symbol;
+    });
+    const mocked = t.mock.method(Object, "getOwnPropertySymbols", () => symbols);
+    try {
+      return resolveApiKey({ LORE_API_ENV_FILE: file }, DEFAULT_MCP_URL)?.value;
+    } finally {
+      mocked.mock.restore();
+      for (const symbol of symbols) delete globals[symbol];
+    }
+  };
+  const V1 = "undici.globalDispatcher.1";
+  const V2 = "undici.globalDispatcher.2";
+
+  const layouts: Array<[string, Array<[string, string]>, string | undefined]> = [
+    ["Node 18-22", [[V1, "Agent"]], KEY],
+    ["Node 24", [[V2, "Agent"], [V1, "Agent"]], KEY],
+    ["Node 26", [[V2, "Agent"], [V1, "Dispatcher1Wrapper"]], KEY],
+    ["Node 26 with a proxy", [[V2, "EnvHttpProxyAgent"], [V1, "Dispatcher1Wrapper"]], undefined],
+    ["no dispatcher symbol", [], undefined],
+    ["renamed symbol", [["undici.renamed", "EnvHttpProxyAgent"]], undefined],
+    ["only the wrapper left", [[V1, "Dispatcher1Wrapper"]], undefined],
+    ["an unknown class next to Agent", [[V2, "Mystery"], [V1, "Agent"]], undefined],
+  ];
+  for (const [name, layout, expected] of layouts) {
+    it(`${expected ? "sends" : "withholds"} the key: ${name}`, (t) => {
+      assert.equal(resolveWith(t, layout), expected);
+    });
+  }
+});
+
 describe("key file in the CLI", () => {
+  useKeyFileAndServer();
+
   it("is used when no variable is set, and empty variables count as unset", async () => {
     writeFileSync(file, forServer());
     const result = await run({ LORE_API_KEY: "", LORE_AXI_API_KEY: " " });
@@ -228,6 +275,20 @@ describe("key file in the CLI", () => {
         assertNoKey(result);
       });
     }
+
+    it("withholds the key and says why when the dispatcher symbol was renamed", async () => {
+      const rename = `const real = Object.getOwnPropertySymbols;
+        Object.getOwnPropertySymbols = (o) => real(o).filter((s) => !s.description?.startsWith("undici."));`;
+      const preload = ["--import", `data:text/javascript,${encodeURIComponent(rename)}`];
+      const env = { LORE_API_ENV_FILE: file, ...proxyEnv, NODE_USE_ENV_PROXY: "1" };
+      const result = await runCli(["kb-search", "x"], server.url, env, preload);
+      assert.equal(result.code, 0, result.stdout + result.stderr);
+      // Through the proxy or, on a Node without env proxying, directly: one request, no key.
+      assert.deepEqual([...seen, ...server.calls.map((c) => c.authorization)], [undefined]);
+      assert.match(result.stderr, /lore-axi: warning: key in .* not sent: cannot tell .*set LORE_API_KEY in the environment/);
+      assert.doesNotMatch(result.stderr, /is set to use a proxy/);
+      assertNoKey(result);
+    });
 
     it("still sends the key directly when Node ignores the proxy variables", async () => {
       const result = await run(proxyEnv);

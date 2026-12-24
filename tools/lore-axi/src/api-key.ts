@@ -66,17 +66,24 @@ function warnOnce(message: string): void {
 }
 
 /**
- * True when Node routes fetch() through a proxy: NODE_USE_ENV_PROXY,
- * --use-env-proxy (also via NODE_OPTIONS or a config file) or a preloaded
- * dispatcher. Asking for the installed dispatcher covers every way to turn it
- * on; anything but the plain Agent counts.
+ * Why fetch() may not carry the file's key, or undefined when it connects
+ * directly. Asking for the installed dispatcher covers every way to turn a
+ * proxy on: NODE_USE_ENV_PROXY, --use-env-proxy (also via NODE_OPTIONS or a
+ * config file) or a preload. The symbols are a Node internal, so anything
+ * unrecognised, including none at all, withholds the key.
  */
-function fetchIsProxied(): boolean {
+function fetchBlocker(): string | undefined {
   void globalThis.Request; // loads undici, which installs the dispatcher (reading `fetch` does not)
-  const globals = globalThis as unknown as Record<symbol, object | undefined>;
-  return Object.getOwnPropertySymbols(globalThis)
+  const globals = globalThis as unknown as Record<symbol, { constructor?: { name?: string } } | undefined>;
+  const names = Object.getOwnPropertySymbols(globalThis)
     .filter((s) => s.description?.startsWith("undici.globalDispatcher"))
-    .some((s) => globals[s] !== undefined && globals[s].constructor.name !== "Agent");
+    .map((s) => globals[s]?.constructor?.name);
+  if (names.some((n) => n?.includes("Proxy"))) {
+    return "Node is set to use a proxy (NODE_USE_ENV_PROXY or --use-env-proxy)";
+  }
+  // Node 26 keeps its Agent under a newer symbol and a Dispatcher1Wrapper around it under the old one.
+  if (names.includes("Agent") && names.every((n) => n === "Agent" || n === "Dispatcher1Wrapper")) return undefined;
+  return `cannot tell whether Node ${process.version} would use a proxy; set LORE_API_KEY in the environment instead`;
 }
 
 /**
@@ -108,8 +115,9 @@ function keyFromFile(path: string, url: string): ApiKey | undefined {
     warnOnce(`key in ${path} not sent: the URL is not a default or that file's LORE_MCP_URL`);
     return undefined;
   }
-  if (fetchIsProxied()) {
-    warnOnce(`key in ${path} not sent: Node is set to use a proxy (NODE_USE_ENV_PROXY or --use-env-proxy)`);
+  const blocker = fetchBlocker();
+  if (blocker) {
+    warnOnce(`key in ${path} not sent: ${blocker}`);
     return undefined;
   }
   const key = parseKey(raw, path);
