@@ -1,3 +1,5 @@
+import { AxiError } from "axi-sdk-js";
+
 /**
  * Lightweight JSON-RPC client for the lore MCP server.
  *
@@ -29,6 +31,7 @@ export function setMcpUrl(url: string): void {
 /**
  * Call a lore MCP tool by name.
  * Returns the parsed result text (JSON-parsed if possible, otherwise raw string).
+ * Throws McpError (an AxiError) on transport, protocol, or `ok:false` tool failures.
  */
 export async function callTool(
   name: string,
@@ -51,14 +54,18 @@ export async function callTool(
     });
   } catch (err) {
     throw new McpError(
-      `Failed to connect to MCP server at ${url}: ${String(err)}`,
+      `Failed to connect to lore MCP server at ${url}: ${describeCause(err)}`,
       "CONNECTION_ERROR",
+      [
+        "Check that the lore MCP server is running and reachable",
+        "Set LORE_MCP_URL to override the server URL (`lore-axi setup config` shows the current one)",
+      ],
     );
   }
 
   if (!response.ok) {
     throw new McpError(
-      `MCP server returned ${response.status} ${response.statusText}`,
+      `MCP server at ${url} returned ${response.status} ${response.statusText}`,
       "HTTP_ERROR",
     );
   }
@@ -94,20 +101,58 @@ export async function callTool(
     return {};
   }
 
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     return text;
   }
+
+  throwIfServerError(parsed);
+  return parsed as Record<string, unknown>;
 }
 
-/** Structured error thrown by the MCP client. */
-export class McpError extends Error {
-  code: string;
+/**
+ * The lore server reports tool-level failures inside a successful JSON-RPC
+ * result as `{ ok: false, error: "<code>", message: "..." }`. Surface those as
+ * errors so the CLI exits non-zero, keeping the server's code and message.
+ */
+function throwIfServerError(parsed: unknown): void {
+  if (!isRecord(parsed) || parsed.ok !== false) return;
 
-  constructor(message: string, code: string) {
-    super(message);
-    this.code = code;
+  const { error, message } = parsed;
+  const nested = isRecord(error) ? error : undefined;
+  const code = firstNonEmpty(error, nested?.code) ?? "SERVER_ERROR";
+  const text = firstNonEmpty(message, nested?.message) ?? "lore MCP server returned ok:false";
+  throw new McpError(text, code);
+}
+
+function firstNonEmpty(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    if (typeof value === "string" && value.length > 0) return value;
+  }
+  return undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** fetch() wraps socket errors as `TypeError: fetch failed`; surface the underlying cause. */
+function describeCause(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  const cause: unknown = (err as Error & { cause?: unknown }).cause;
+  if (cause instanceof Error && cause.message) return `${err.message} (${cause.message})`;
+  return err.message;
+}
+
+/**
+ * Structured error thrown by the MCP client. Extends AxiError so the AXI runner
+ * renders its specific code (instead of UNKNOWN) and exits non-zero.
+ */
+export class McpError extends AxiError {
+  constructor(message: string, code: string, suggestions: string[] = []) {
+    super(message, code, suggestions);
     this.name = "McpError";
   }
 }

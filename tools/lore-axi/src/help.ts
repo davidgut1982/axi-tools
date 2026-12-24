@@ -10,11 +10,11 @@ Commands by domain:
     kb-get <id>
     kb-list [--topic topic] [--limit 100]
     kb-update <id> [--title title] [--content content] [--topic topic] [--tags tag1,tag2]
-    kb-delete <id>
+    kb-delete <id> --confirm
     kb-ingest-doc <path> [--strategy chunked|full] [--tags tag1,tag2]
-    kb-ingest-dir <dir> [--pattern "*.md"] [--strategy chunked|full] [--recursive]
+    kb-ingest-dir <dir> [--pattern "*.md"] [--strategy chunked|full] [--recursive] [--confirm-production]
     kb-sync [--dir path]
-    kb-embeddings [--batch-size 32] [--limit 1000] [--dry-run]
+    kb-embeddings [--batch-size 32] [--limit 1000] [--dry-run] [--confirm-production]
     kb-embedding-status
 
   Investigation:
@@ -22,8 +22,8 @@ Commands by domain:
     inv-list [--topic topic]
     inv-get <note-id>
     inv-log-exp <title> [--hypothesis text] [--methodology text] [--results json] [--conclusion text]
-    inv-delete-note <note-id> [--confirm]
-    inv-delete-exp <experiment-id> [--confirm]
+    inv-delete-note <note-id> --confirm [--confirm-production]
+    inv-delete-exp <experiment-id> --confirm [--confirm-production]
     inv-list-exp
 
   Journal:
@@ -31,7 +31,7 @@ Commands by domain:
     journal-list [--limit 20]
     journal-get <entry-id>
     journal-search <query> [--limit 20] [--type daily|milestone|reflection|idea]
-    journal-delete <entry-id> [--confirm]
+    journal-delete <entry-id> --confirm [--confirm-production]
 
   MCP Index:
     mcp-scan
@@ -59,6 +59,10 @@ Commands by domain:
   Setup:
     setup hooks           Install agent session-start hooks (ambient context)
     setup config          Show current MCP server URL
+
+Production guard: on a server with LORE_ENV=production, journal-delete,
+inv-delete-note, inv-delete-exp, kb-ingest-dir and non-dry-run kb-embeddings
+also need --confirm-production. It is never sent unless you pass it.
 
 Run with no arguments to see the dashboard.
 Run \`lore-axi <command> --help\` for per-command details.
@@ -133,6 +137,9 @@ Examples:
 
 Delete a KB entry (requires --confirm).
 
+Flags:
+  --confirm   Required for deletion
+
 Examples:
   lore-axi kb-delete kb_abc123 --confirm
 `,
@@ -157,9 +164,11 @@ Flags:
   --pattern "*.md"       File pattern (default: *.md)
   --strategy chunked|full Chunking strategy (default: chunked)
   --recursive            Recurse into subdirectories
+  --confirm-production   Required when the server runs with LORE_ENV=production
 
 Examples:
   lore-axi kb-ingest-dir ./docs --recursive --strategy full
+  lore-axi kb-ingest-dir ./docs --recursive --confirm-production
 `,
 
   "kb-sync": `lore-axi kb-sync
@@ -181,9 +190,11 @@ Flags:
   --batch-size n   Batch size (default 32)
   --limit n        Max entries (default 1000)
   --dry-run        Preview without writing
+  --confirm-production  Required for a non-dry run when the server runs with LORE_ENV=production
 
 Examples:
   lore-axi kb-embeddings --dry-run
+  lore-axi kb-embeddings --limit 500 --confirm-production
 `,
 
   "kb-embedding-status": `lore-axi kb-embedding-status
@@ -238,10 +249,12 @@ Examples:
 Hard-delete an investigation note.
 
 Flags:
-  --confirm   Required for deletion
+  --confirm             Required for deletion
+  --confirm-production  Required when the server runs with LORE_ENV=production
 
 Examples:
   lore-axi inv-delete-note note_abc123 --confirm
+  lore-axi inv-delete-note note_abc123 --confirm --confirm-production
 `,
 
   "inv-delete-exp": `lore-axi inv-delete-exp <experiment-id>
@@ -249,10 +262,12 @@ Examples:
 Hard-delete an investigation experiment.
 
 Flags:
-  --confirm   Required for deletion
+  --confirm             Required for deletion
+  --confirm-production  Required when the server runs with LORE_ENV=production
 
 Examples:
   lore-axi inv-delete-exp exp_abc123 --confirm
+  lore-axi inv-delete-exp exp_abc123 --confirm --confirm-production
 `,
 
   "inv-list-exp": `lore-axi inv-list-exp
@@ -306,10 +321,12 @@ Examples:
 Hard-delete a journal entry.
 
 Flags:
-  --confirm   Required for deletion
+  --confirm             Required for deletion
+  --confirm-production  Required when the server runs with LORE_ENV=production
 
 Examples:
   lore-axi journal-delete journal_abc123 --confirm
+  lore-axi journal-delete journal_abc123 --confirm --confirm-production
 `,
 
   // MCP Index

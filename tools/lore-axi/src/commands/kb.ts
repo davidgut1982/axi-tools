@@ -1,6 +1,6 @@
 import { AxiError } from "axi-sdk-js";
 import { callTool } from "../mcp-client.js";
-import { parseFlags, parseKeyValuePairs, coerceValue } from "../args.js";
+import { CONFIRM_PRODUCTION_FLAG, parseFlags, parseKeyValuePairs, coerceValue, withConfirmProduction } from "../args.js";
 
 /** kb-add <topic> <title> <content> [flags] */
 export async function kbAdd(args: string[]) {
@@ -90,7 +90,7 @@ export async function kbIngestDoc(args: string[]) {
 
 /** kb-ingest-dir <dir> [flags] */
 export async function kbIngestDir(args: string[]) {
-  const { positionals, flags } = parseFlags(args, ["recursive"]);
+  const { positionals, flags } = parseFlags(args, ["recursive", CONFIRM_PRODUCTION_FLAG]);
   const dirPath = positionals[0];
   if (!dirPath) throw new AxiError("dir_path is required", "VALIDATION_ERROR", ["lore-axi kb-ingest-dir <dir>"]);
 
@@ -100,7 +100,7 @@ export async function kbIngestDir(args: string[]) {
   if (flags.recursive) params.recursive = true;
   if (flags["exclude-patterns"]) params.exclude_patterns = String(flags["exclude-patterns"]).split(",").map(s => s.trim());
 
-  return callTool("kb_ingest_dir", params);
+  return callTool("kb_ingest_dir", withConfirmProduction(params, flags));
 }
 
 /** kb-sync [--dir path] */
@@ -113,12 +113,12 @@ export async function kbSync(args: string[]) {
 
 /** kb-embeddings [flags] */
 export async function kbEmbeddings(args: string[]) {
-  const { flags } = parseFlags(args, ["dry-run"]);
+  const { flags } = parseFlags(args, ["dry-run", CONFIRM_PRODUCTION_FLAG]);
   const params: Record<string, unknown> = {};
   if (flags["batch-size"]) params.batch_size = Number(flags["batch-size"]);
   if (flags.limit) params.limit = Number(flags.limit);
   if (flags["dry-run"]) params.dry_run = true;
-  return callTool("kb_backfill_embeddings", params);
+  return callTool("kb_backfill_embeddings", withConfirmProduction(params, flags));
 }
 
 /** kb-embedding-status */

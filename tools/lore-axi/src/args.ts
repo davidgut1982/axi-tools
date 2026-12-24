@@ -34,6 +34,25 @@ export function parseFlags(args: string[], booleans: string[] = []) {
   return { positionals, flags };
 }
 
+/**
+ * Boolean flag acknowledging a destructive/bulk operation against a server
+ * running with LORE_ENV=production. Register it in `parseFlags` booleans so it
+ * never swallows the following positional.
+ */
+export const CONFIRM_PRODUCTION_FLAG = "confirm-production";
+
+/**
+ * Add `confirm_production: true` to tool params only when `--confirm-production`
+ * was given. Never sent by default, so the server's production guard stays in force.
+ */
+export function withConfirmProduction(
+  params: Record<string, unknown>,
+  flags: Record<string, string | true>,
+): Record<string, unknown> {
+  if (flags[CONFIRM_PRODUCTION_FLAG] === true) params.confirm_production = true;
+  return params;
+}
+
 /** Parse a `--limit` flag into a clamped positive integer. */
 export function parseLimit(
   value: unknown,
