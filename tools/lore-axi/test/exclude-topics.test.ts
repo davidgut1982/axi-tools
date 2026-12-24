@@ -91,6 +91,25 @@ describe("kb-search --exclude-topics", () => {
     });
   }
 
+  for (const limit of ["0", "-1", "abc", "2.5"]) {
+    it(`old server: --limit ${limit} fails the same way as without the flag`, async () => {
+      // Like the real server, reject any top_k that is not a positive integer.
+      const invalid = { ok: false, error: "invalid_input", message: "top_k must be at least 1" };
+      await start(
+        (c) => {
+          const topK = c.arguments.top_k as number | null;
+          return Number.isInteger(topK) && topK! >= 1 ? envelope([hit("k1", "homelab")]) : invalid;
+        },
+        { rpcOverride: rejectNewArgument },
+      );
+      const plain = await kbSearch(["q", "--limit", limit]).catch((e) => e);
+      const flagged = await kbSearch(["q", "--limit", limit, "--exclude-topics", "a"]).catch((e) => e);
+      assert.equal(plain.code, "invalid_input");
+      assert.deepEqual([flagged.code, flagged.message], [plain.code, plain.message]);
+      assert.deepEqual(server.calls[2].arguments, server.calls[0].arguments);
+    });
+  }
+
   const unrelated: Array<[string, Record<string, unknown>]> = [
     ["a different JSON-RPC error", { error: { code: -32603, message: "Tool execution error", data: "db is down" } }],
     ["another unknown argument", {
