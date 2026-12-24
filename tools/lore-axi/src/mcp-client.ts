@@ -1,5 +1,5 @@
 import { AxiError } from "axi-sdk-js";
-import { forbiddenHelp, redactSecrets, resolveApiKey, unauthorizedHelp } from "./api-key.js";
+import { DEFAULT_MCP_URL, forbiddenHelp, redactSecrets, resolveApiKey, unauthorizedHelp } from "./api-key.js";
 
 /**
  * Lightweight JSON-RPC client for the lore MCP server.
@@ -23,7 +23,7 @@ let _mcpUrl: string | undefined;
 
 export function getMcpUrl(): string {
   if (_mcpUrl) return _mcpUrl;
-  _mcpUrl = process.env["LORE_MCP_URL"] ?? "http://192.168.1.21:5555/mcp";
+  _mcpUrl = process.env["LORE_MCP_URL"] ?? DEFAULT_MCP_URL;
   return _mcpUrl;
 }
 
@@ -41,7 +41,7 @@ export async function callTool(
   args: Record<string, unknown> = {},
 ): Promise<Record<string, unknown> | string> {
   const url = getMcpUrl();
-  const apiKey = resolveApiKey();
+  const apiKey = resolveApiKey(process.env, url);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (apiKey) headers["Authorization"] = `Bearer ${apiKey.value}`;
   const body = JSON.stringify({
@@ -57,6 +57,8 @@ export async function callTool(
       method: "POST",
       headers,
       body,
+      // Early Node 18 releases forward Authorization across a cross-origin redirect.
+      redirect: apiKey?.fromFile ? "error" : "follow",
     });
   } catch (err) {
     throw new McpError(

@@ -86,9 +86,12 @@ export async function startFakeMcpServer(
 }
 
 /** A server that answers every request with a bare HTTP status, for non-2xx tests. */
-export async function startStatusServer(status: number): Promise<{ url: string; close: () => Promise<void> }> {
+export async function startStatusServer(
+  status: number,
+  headers: Record<string, string> = {},
+): Promise<{ url: string; close: () => Promise<void> }> {
   const server = createServer((_req, res) => {
-    res.statusCode = status;
+    res.writeHead(status, headers);
     res.end();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -115,6 +118,9 @@ export interface CliResult {
 }
 
 const CLI_ENTRY = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "bin", "lore-axi.ts");
+
+/** Keep every test, in-process or spawned, away from the host's real /etc/lore/api.env. */
+process.env["LORE_API_ENV_FILE"] = "/nonexistent/lore/api.env";
 
 /** API key variables are stripped from the inherited env so a developer's own key never leaks into tests. */
 const API_KEY_VARS = ["LORE_API_KEY", "LORE_AXI_API_KEY"];

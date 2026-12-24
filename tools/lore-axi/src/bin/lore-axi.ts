@@ -156,7 +156,7 @@ await runAxiCli({
           mcp_server_url: getMcpUrl(),
           env_var: "LORE_MCP_URL",
           description: "Set LORE_MCP_URL to override the default MCP server URL",
-          ...describeApiKey(resolveApiKey()),
+          ...describeApiKey(resolveApiKey(process.env, getMcpUrl())),
           api_key_env_vars: "LORE_AXI_API_KEY > LORE_API_KEY (first comma-separated entry)",
         };
       }
