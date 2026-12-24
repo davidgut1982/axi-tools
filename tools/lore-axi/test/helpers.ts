@@ -8,10 +8,20 @@ import { fileURLToPath } from "node:url";
 export interface RecordedCall {
   name: string;
   arguments: Record<string, unknown>;
+  /** The raw Authorization header, or undefined when none was sent. */
+  authorization: string | undefined;
 }
 
 /** Tool payload the fake server returns as the JSON text content of a tools/call result. */
 export type ToolResponder = (call: RecordedCall) => Record<string, unknown>;
+
+export interface FakeMcpServerOptions {
+  /**
+   * Emulate the Lore server's LORE_API_AUTH_MODE=enforce: requests without
+   * `Authorization: Bearer <one of these keys>` get 401 {"error":"unauthorized"}.
+   */
+  requireApiKeys?: string[];
+}
 
 export interface FakeMcpServer {
   url: string;
@@ -26,6 +36,7 @@ export interface FakeMcpServer {
  */
 export async function startFakeMcpServer(
   respond: ToolResponder = () => ({ ok: true, data: {} }),
+  options: FakeMcpServerOptions = {},
 ): Promise<FakeMcpServer> {
   const calls: RecordedCall[] = [];
   const server: Server = createServer((req, res) => {
@@ -39,9 +50,19 @@ export async function startFakeMcpServer(
         id: number;
         params: { name: string; arguments?: Record<string, unknown> };
       };
-      const call: RecordedCall = { name: rpc.params.name, arguments: rpc.params.arguments ?? {} };
+      const call: RecordedCall = {
+        name: rpc.params.name,
+        arguments: rpc.params.arguments ?? {},
+        authorization: req.headers.authorization,
+      };
       calls.push(call);
       res.setHeader("Content-Type", "application/json");
+      if (options.requireApiKeys && !options.requireApiKeys.some((k) => call.authorization === `Bearer ${k}`)) {
+        res.statusCode = 401;
+        res.setHeader("WWW-Authenticate", 'Bearer realm="lore"');
+        res.end(JSON.stringify({ error: "unauthorized" }));
+        return;
+      }
       res.end(
         JSON.stringify({
           jsonrpc: "2.0",
@@ -78,11 +99,18 @@ export interface CliResult {
 
 const CLI_ENTRY = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "bin", "lore-axi.ts");
 
-/** Run the real CLI entry point (via tsx) against the given MCP URL. */
-export function runCli(args: string[], mcpUrl: string): Promise<CliResult> {
+/** API key variables are stripped from the inherited env so a developer's own key never leaks into tests. */
+const API_KEY_VARS = ["LORE_API_KEY", "LORE_AXI_API_KEY"];
+
+/**
+ * Run the real CLI entry point (via tsx) against the given MCP URL.
+ * `env` adds variables on top of the inherited environment (minus any API key vars).
+ */
+export function runCli(args: string[], mcpUrl: string, env: Record<string, string> = {}): Promise<CliResult> {
+  const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !API_KEY_VARS.includes(k)));
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ["--import", "tsx", CLI_ENTRY, ...args], {
-      env: { ...process.env, LORE_MCP_URL: mcpUrl },
+      env: { ...base, ...env, LORE_MCP_URL: mcpUrl },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
