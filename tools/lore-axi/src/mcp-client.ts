@@ -1,0 +1,176 @@
+import { AxiError } from "axi-sdk-js";
+
+/**
+ * Lightweight JSON-RPC client for the lore MCP server.
+ *
+ * Uses HTTP POST transport — every call is a single round-trip.
+ * The MCP URL defaults to `LORE_MCP_URL` env var or `http://192.168.1.21:5555/mcp`.
+ */
+export interface McpToolCall {
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface McpToolResult {
+  content: Array<{ type: "text"; text: string }>;
+  isError?: boolean;
+}
+
+let _mcpUrl: string | undefined;
+
+export function getMcpUrl(): string {
+  if (_mcpUrl) return _mcpUrl;
+  _mcpUrl = process.env["LORE_MCP_URL"] ?? "http://192.168.1.21:5555/mcp";
+  return _mcpUrl;
+}
+
+export function setMcpUrl(url: string): void {
+  _mcpUrl = url;
+}
+
+/**
+ * Call a lore MCP tool by name.
+ * Returns the parsed result text (JSON-parsed if possible, otherwise raw string).
+ * Throws McpError (an AxiError) on transport, protocol, or `ok:false` tool failures.
+ */
+export async function callTool(
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<Record<string, unknown> | string> {
+  const url = getMcpUrl();
+  const body = JSON.stringify({
+    jsonrpc: "2.0",
+    method: "tools/call",
+    params: { name, arguments: args },
+    id: 1,
+  });
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+  } catch (err) {
+    throw new McpError(
+      `Failed to connect to lore MCP server at ${url}: ${describeCause(err)}`,
+      "CONNECTION_ERROR",
+      [
+        "Check that the lore MCP server is running and reachable",
+        "Set LORE_MCP_URL to override the server URL (`lore-axi setup config` shows the current one)",
+      ],
+    );
+  }
+
+  if (!response.ok) {
+    throw new McpError(
+      `MCP server at ${url} returned ${response.status} ${response.statusText}`,
+      "HTTP_ERROR",
+    );
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new McpError("MCP server returned non-JSON response", "PARSE_ERROR");
+  }
+
+  const rpcResponse = data as { error?: { message: string; code: number }; result?: McpToolResult };
+  if (rpcResponse.error) {
+    throw new McpError(
+      `MCP error: ${rpcResponse.error.message} (code ${rpcResponse.error.code})`,
+      "MCP_ERROR",
+    );
+  }
+
+  const result = rpcResponse.result;
+  if (!result) {
+    throw new McpError("MCP response missing result", "MCP_ERROR");
+  }
+
+  if (result.isError) {
+    const text = result.content?.[0]?.text ?? "Unknown error";
+    throw new McpError(text, "MCP_TOOL_ERROR");
+  }
+
+  // Parse the text content
+  const text = result.content?.[0]?.text;
+  if (text === undefined || text === null) {
+    return {};
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return text;
+  }
+
+  throwIfServerError(parsed);
+  return parsed as Record<string, unknown>;
+}
+
+/**
+ * The lore server reports tool-level failures inside a successful JSON-RPC
+ * result as `{ ok: false, error: "<code>", message: "..." }`. Surface those as
+ * errors so the CLI exits non-zero, keeping the server's code and message.
+ */
+function throwIfServerError(parsed: unknown): void {
+  if (!isRecord(parsed) || parsed.ok !== false) return;
+
+  const { error, message } = parsed;
+  const nested = isRecord(error) ? error : undefined;
+  const code = firstNonEmpty(error, nested?.code) ?? "SERVER_ERROR";
+  const text = firstNonEmpty(message, nested?.message) ?? "lore MCP server returned ok:false";
+  const env = firstNonEmpty(parsed.env);
+  throw new McpError(text, code, suggestionsFor(code, env), env);
+}
+
+export const PRODUCTION_GUARD_CODE = "production_guard";
+
+/**
+ * The server's production_guard message says "pass confirm_production=true",
+ * which is a tool argument, not a CLI flag. Translate it into the CLI flag.
+ */
+function suggestionsFor(code: string, env: string | undefined): string[] {
+  if (code !== PRODUCTION_GUARD_CODE) return [];
+  const suggestions = ["Re-run with --confirm-production (deletes also need --confirm)"];
+  if (env) suggestions.push(`Server environment: LORE_ENV=${env}`);
+  return suggestions;
+}
+
+function firstNonEmpty(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    if (typeof value === "string" && value.length > 0) return value;
+  }
+  return undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** fetch() wraps socket errors as `TypeError: fetch failed`; surface the underlying cause. */
+function describeCause(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  const cause: unknown = (err as Error & { cause?: unknown }).cause;
+  if (cause instanceof Error && cause.message) return `${err.message} (${cause.message})`;
+  return err.message;
+}
+
+/**
+ * Structured error thrown by the MCP client. Extends AxiError so the AXI runner
+ * renders its specific code (instead of UNKNOWN) and exits non-zero.
+ * `env` is the server's reported environment (e.g. "production") for ok:false results.
+ */
+export class McpError extends AxiError {
+  readonly env: string | undefined;
+
+  constructor(message: string, code: string, suggestions: string[] = [], env?: string) {
+    super(message, code, suggestions);
+    this.name = "McpError";
+    this.env = env;
+  }
+}

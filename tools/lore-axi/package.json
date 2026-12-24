@@ -1,0 +1,46 @@
+{
+  "name": "lore-axi",
+  "version": "0.1.0",
+  "description": "CLI interface for the lore MCP knowledge server — an AXI (Agent eXperience Interface).",
+  "keywords": [
+    "axi",
+    "agent",
+    "cli",
+    "lore",
+    "knowledge",
+    "mcp",
+    "toon"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "lore-axi": "dist/bin/lore-axi.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "postbuild": "node -e \"require('node:fs').chmodSync('dist/bin/lore-axi.js', 0o755)\"",
+    "dev": "tsx src/bin/lore-axi.ts",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "pretest": "npm run build",
+    "test": "node --import tsx --test test/*.test.ts",
+    "manifest": "tsx scripts/gen-manifest.ts",
+    "manifest:check": "tsx scripts/gen-manifest.ts --check",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "axi-sdk-js": "^0.1.7"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.3",
+    "tsx": "^4.19.0",
+    "typescript": "^6.0.3"
+  }
+}

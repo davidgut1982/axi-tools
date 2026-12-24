@@ -16,7 +16,7 @@ The one-liner downloads the `axi` CLI manager to `~/.local/bin/axi`. Then `axi i
 | Tool | Version | Description | Env Required |
 |------|---------|-------------|--------------|
 | **cluster-ops-axi** | 1.0.0 | Proxmox cluster operations (containers, disk, services, journal) | `CLUSTER_OPS_AXI_URL` |
-| **lore-axi** | 1.0.0 | Knowledge base, journal, investigations, search | `LORE_MCP_URL` |
+| **lore-axi** | 0.1.0 | Knowledge base, journal, investigations, search ([docs](tools/lore-axi/README.md)) | `LORE_MCP_URL` |
 | **langfuse-axi** | 1.0.0 | LLM observability (traces, prompts, sessions) | `LANGFUSE_AXI_URL`, `LANGFUSE_AXI_PK`, `LANGFUSE_AXI_SK` |
 | **kanban-axi** | 1.0.0 | Project boards and task tracking | `KANBAN_AXI_URL`, `KANBAN_AXI_TOKEN` |
 | **vector-indexer-axi** | 1.0.0 | Codebase semantic/lexical search (105K files, 694K chunks) | `VECTOR_INDEXER_AXI_URL` |
