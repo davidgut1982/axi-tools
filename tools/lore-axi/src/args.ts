@@ -1,9 +1,14 @@
 import { AxiError } from "axi-sdk-js";
 
+/** `--name` or `--name=...`. Text such as "---\ntitle: x" or "-- note" is not a flag. */
+const FLAG = /^--[a-z][\w-]*(=|$)/i;
+
 /**
  * Minimal flag parser for AXI commands.
  * Supports `--key value`, `--key=value`, and boolean `--flag`.
  * Names in `booleans` are always treated as boolean even when followed by a non-flag token.
+ * Any other flag needs a value and throws without one: a stand-in value would be
+ * stored as real text. After a bare `--`, everything is a positional.
  * Everything else is a positional.
  */
 export function parseFlags(args: string[], booleans: string[] = []) {
@@ -12,7 +17,11 @@ export function parseFlags(args: string[], booleans: string[] = []) {
 
   for (let i = 0; i < args.length; i++) {
     const token = args[i];
-    if (!token.startsWith("--")) {
+    if (token === "--") {
+      positionals.push(...args.slice(i + 1));
+      break;
+    }
+    if (!FLAG.test(token)) {
       positionals.push(token);
       continue;
     }
@@ -24,13 +33,20 @@ export function parseFlags(args: string[], booleans: string[] = []) {
       continue;
     }
 
-    const next = args[i + 1];
-    if (next !== undefined && !next.startsWith("--") && !booleans.includes(body)) {
-      flags[body] = next;
-      i++;
-    } else {
+    // Commands without a production guard have always accepted and ignored this one.
+    if (booleans.includes(body) || body === CONFIRM_PRODUCTION_FLAG) {
       flags[body] = true;
+      continue;
     }
+
+    const next = args[i + 1];
+    if (next === undefined || next === "--" || FLAG.test(next)) {
+      throw new AxiError(`${token} needs a value`, "VALIDATION_ERROR", [
+        `If the value itself looks like a flag, write ${token}=<value>`,
+      ]);
+    }
+    flags[body] = next;
+    i++;
   }
 
   return { positionals, flags };
