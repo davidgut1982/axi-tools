@@ -1,10 +1,10 @@
 import { AxiError } from "axi-sdk-js";
 import { callTool, isUnknownArgumentError } from "../mcp-client.js";
-import { CONFIRM_PRODUCTION_FLAG, parseFlags, parseKeyValuePairs, parseListFlag, coerceValue, withConfirmProduction } from "../args.js";
+import { CONFIRM_PRODUCTION_FLAG, isConfirmed, parseFlags, parseKeyValuePairs, parseListFlag, coerceValue, withConfirmProduction } from "../args.js";
 
 /** kb-add <topic> <title> <content> [flags] */
 export async function kbAdd(args: string[]) {
-  const { positionals, flags } = parseFlags(args, ["confirm", "dry-run"]);
+  const { positionals, flags } = parseFlags(args, ["confirm"]);
   const [topic, title, ...contentParts] = positionals;
   if (!topic) throw new AxiError("topic is required", "VALIDATION_ERROR", ["lore-axi kb-add <topic> <title> <content>"]);
   if (!title) throw new AxiError("title is required", "VALIDATION_ERROR", ["lore-axi kb-add <topic> <title> <content>"]);
@@ -109,7 +109,7 @@ export async function kbDelete(args: string[]) {
   const { positionals, flags } = parseFlags(args, ["confirm"]);
   const kbId = positionals[0];
   if (!kbId) throw new AxiError("kb_id is required", "VALIDATION_ERROR", ["lore-axi kb-delete <id> --confirm"]);
-  if (!flags.confirm) throw new AxiError("--confirm is required for deletion", "VALIDATION_ERROR", ["lore-axi kb-delete <id> --confirm"]);
+  if (!isConfirmed(flags.confirm)) throw new AxiError("--confirm is required for deletion", "VALIDATION_ERROR", ["lore-axi kb-delete <id> --confirm"]);
 
   return callTool("kb_delete", { kb_id: kbId, confirm: true });
 }
