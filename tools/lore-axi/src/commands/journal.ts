@@ -1,6 +1,6 @@
 import { AxiError } from "axi-sdk-js";
 import { callTool } from "../mcp-client.js";
-import { CONFIRM_PRODUCTION_FLAG, parseFlags, withConfirmProduction } from "../args.js";
+import { CONFIRM_PRODUCTION_FLAG, isConfirmed, parseFlags, withConfirmProduction } from "../args.js";
 
 const VALID_TYPES = ["daily", "milestone", "reflection", "idea"];
 
@@ -52,6 +52,6 @@ export async function journalDelete(args: string[]) {
   const { positionals, flags } = parseFlags(args, ["confirm", CONFIRM_PRODUCTION_FLAG]);
   const entryId = positionals[0];
   if (!entryId) throw new AxiError("entry_id is required", "VALIDATION_ERROR", ["lore-axi journal-delete <entry-id> --confirm"]);
-  if (!flags.confirm) throw new AxiError("--confirm is required for deletion", "VALIDATION_ERROR", ["lore-axi journal-delete <entry-id> --confirm"]);
+  if (!isConfirmed(flags.confirm)) throw new AxiError("--confirm is required for deletion", "VALIDATION_ERROR", ["lore-axi journal-delete <entry-id> --confirm"]);
   return callTool("journal_delete", withConfirmProduction({ entry_id: entryId, confirm: true }, flags));
 }

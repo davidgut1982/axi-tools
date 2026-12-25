@@ -8,7 +8,8 @@ const FLAG = /^--[a-z][\w-]*(=|$)/i;
  * Supports `--key value`, `--key=value`, and boolean `--flag`.
  * Names in `booleans` are always treated as boolean even when followed by a non-flag token.
  * Any other flag needs a value and throws without one: a stand-in value would be
- * stored as real text. After a bare `--`, everything is a positional.
+ * stored as real text. `--dry-run` throws unless it is in `booleans`: ignoring it
+ * would do the real thing. After a bare `--`, everything is a positional.
  * Everything else is a positional.
  */
 export function parseFlags(args: string[], booleans: string[] = []) {
@@ -28,6 +29,9 @@ export function parseFlags(args: string[], booleans: string[] = []) {
 
     const body = token.slice(2);
     const eq = body.indexOf("=");
+    if (/^dry-run(=|$)/.test(body) && !booleans.includes("dry-run")) {
+      throw new AxiError("this command has no --dry-run; nothing was sent", "VALIDATION_ERROR", ["Run it without --dry-run to do it for real"]);
+    }
     if (eq !== -1) {
       flags[body.slice(0, eq)] = body.slice(eq + 1);
       continue;
@@ -52,6 +56,11 @@ export function parseFlags(args: string[], booleans: string[] = []) {
   return { positionals, flags };
 }
 
+/** True for `--flag` and `--flag=true`. Any other value, including `=false`, counts as not given. */
+export function isConfirmed(value: string | true | undefined): boolean {
+  return value === true || value === "true";
+}
+
 /**
  * Boolean flag acknowledging a destructive/bulk operation against a server
  * running with LORE_ENV=production. Register it in `parseFlags` booleans so it
@@ -69,8 +78,7 @@ export function withConfirmProduction(
   params: Record<string, unknown>,
   flags: Record<string, string | true>,
 ): Record<string, unknown> {
-  const value = flags[CONFIRM_PRODUCTION_FLAG];
-  if (value === true || value === "true") params.confirm_production = true;
+  if (isConfirmed(flags[CONFIRM_PRODUCTION_FLAG])) params.confirm_production = true;
   return params;
 }
 

@@ -1,6 +1,6 @@
 import { AxiError } from "axi-sdk-js";
 import { callTool } from "../mcp-client.js";
-import { CONFIRM_PRODUCTION_FLAG, parseFlags, withConfirmProduction } from "../args.js";
+import { CONFIRM_PRODUCTION_FLAG, isConfirmed, parseFlags, withConfirmProduction } from "../args.js";
 
 /** inv-add <topic> <title> <content> [flags] */
 export async function invAdd(args: string[]) {
@@ -56,7 +56,7 @@ export async function invDeleteNote(args: string[]) {
   const { positionals, flags } = parseFlags(args, ["confirm", CONFIRM_PRODUCTION_FLAG]);
   const noteId = positionals[0];
   if (!noteId) throw new AxiError("note_id is required", "VALIDATION_ERROR", ["lore-axi inv-delete-note <note-id> --confirm"]);
-  if (!flags.confirm) throw new AxiError("--confirm is required for deletion", "VALIDATION_ERROR", ["lore-axi inv-delete-note <note-id> --confirm"]);
+  if (!isConfirmed(flags.confirm)) throw new AxiError("--confirm is required for deletion", "VALIDATION_ERROR", ["lore-axi inv-delete-note <note-id> --confirm"]);
   return callTool("investigation_delete_note", withConfirmProduction({ note_id: noteId, confirm: true }, flags));
 }
 
@@ -65,7 +65,7 @@ export async function invDeleteExp(args: string[]) {
   const { positionals, flags } = parseFlags(args, ["confirm", CONFIRM_PRODUCTION_FLAG]);
   const expId = positionals[0];
   if (!expId) throw new AxiError("experiment_id is required", "VALIDATION_ERROR", ["lore-axi inv-delete-exp <experiment-id> --confirm"]);
-  if (!flags.confirm) throw new AxiError("--confirm is required for deletion", "VALIDATION_ERROR", ["lore-axi inv-delete-exp <experiment-id> --confirm"]);
+  if (!isConfirmed(flags.confirm)) throw new AxiError("--confirm is required for deletion", "VALIDATION_ERROR", ["lore-axi inv-delete-exp <experiment-id> --confirm"]);
   return callTool("investigation_delete_experiment", withConfirmProduction({ experiment_id: expId, confirm: true }, flags));
 }
 
